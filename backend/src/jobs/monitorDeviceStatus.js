@@ -44,8 +44,22 @@ async function checkDeviceStatus(overrides = {}) {
       continue;
     }
 
+    try {
+      // Await in case `broadcast` is async (the real broadcastToDevice is
+      // synchronous, but overrides in tests/future callers may not be) so a
+      // rejection is caught here rather than surfacing as an unhandled
+      // rejection after this function has already returned.
+      await broadcast(row.controller_device_id, { type: 'device.status', recorderOnline });
+    } catch (err) {
+      // One pairing's broadcast failure (e.g. a closed/erroring WebSocket)
+      // must not abort the loop for the rest of this tick, and must not be
+      // recorded as delivered: leave lastKnownOnlineState untouched so the
+      // next tick retries this pairing instead of silently dropping it.
+      console.error(`device status broadcast failed for pairing ${row.pairing_id}:`, err);
+      continue;
+    }
+
     lastKnownOnlineState.set(row.pairing_id, recorderOnline);
-    broadcast(row.controller_device_id, { type: 'device.status', recorderOnline });
   }
 }
 

@@ -51,3 +51,32 @@ test('an unchanged online status is not re-broadcast on every tick', async () =>
   await checkDeviceStatus({ broadcastToDevice });
   expect(sent.length).toBe(1);
 });
+
+test("one pairing's broadcast failure does not block other pairings, and is retried next tick", async () => {
+  const failing = await setupActivePairing();
+  const healthy = await setupActivePairing();
+  await touchLastSeenAt(failing.recorderDeviceId, new Date());
+  await touchLastSeenAt(healthy.recorderDeviceId, new Date());
+
+  const sent = [];
+  const throwingBroadcast = (id, msg) => {
+    if (id === failing.controllerDeviceId) {
+      throw new Error('socket send failed');
+    }
+    sent.push([id, msg]);
+  };
+
+  // First tick: the failing pairing's broadcast throws, but the healthy
+  // pairing in the same tick must still be notified.
+  await checkDeviceStatus({ broadcastToDevice: throwingBroadcast });
+  expect(sent).toContainEqual([healthy.controllerDeviceId, { type: 'device.status', recorderOnline: true }]);
+  expect(sent.some(([id]) => id === failing.controllerDeviceId)).toBe(false);
+
+  // Second tick with a non-throwing broadcast: the healthy pairing's status
+  // hasn't changed, so it must not be re-sent, but the failing pairing's
+  // flip was never recorded as delivered, so it must be retried now.
+  const sentAfterRetry = [];
+  await checkDeviceStatus({ broadcastToDevice: (id, msg) => sentAfterRetry.push([id, msg]) });
+  expect(sentAfterRetry).toContainEqual([failing.controllerDeviceId, { type: 'device.status', recorderOnline: true }]);
+  expect(sentAfterRetry.some(([id]) => id === healthy.controllerDeviceId)).toBe(false);
+});
