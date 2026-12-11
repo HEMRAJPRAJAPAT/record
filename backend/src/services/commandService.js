@@ -120,7 +120,14 @@ async function createCommand(pairingId, type, sendFn = sendCommand) {
     // intentionally ignored here; Task 6 owns retry/error semantics for sends
   }
 
-  return command;
+  // sendFn (deliverViaFcm by default) may have already transitioned this
+  // command to DELIVERED/FAILED - and broadcast that over the WebSocket -
+  // by the time we get here. Re-read the row so the HTTP response reports
+  // the command's actual current state rather than the stale PENDING row
+  // captured at INSERT time; otherwise the WS `command.updated` message can
+  // arrive before, and then disagree with, this response.
+  const current = await getCommand(command.id);
+  return current || command;
 }
 
 async function getCommand(commandId) {
@@ -130,6 +137,25 @@ async function getCommand(commandId) {
 
 const TERMINAL_STATES = ['EXECUTED', 'FAILED'];
 const MAX_TRANSITION_ATTEMPTS = 5;
+
+// Explicit forward ordering of the state machine: PENDING < DELIVERED <
+// ACKNOWLEDGED < {EXECUTED, FAILED, EXPIRED} (the three terminal states all
+// share the highest rank - which one a command lands in doesn't make it
+// more or less "final" than another). Used by transition() below to make
+// every transition forward-only: moving to a same-or-lower rank than the
+// command's current state (other than the same-state no-op, handled
+// earlier) is always a no-op, never a write, never a broadcast, never an
+// error. This closes a real race: the backend's own transition(DELIVERED)
+// call (after an FCM send completes) can land after a faster recorder's
+// ACKNOWLEDGED PATCH, and must not regress the command backward.
+const STATE_RANK = {
+  PENDING: 0,
+  DELIVERED: 1,
+  ACKNOWLEDGED: 2,
+  EXECUTED: 3,
+  FAILED: 3,
+  EXPIRED: 3,
+};
 
 async function transition(commandId, newState, opts = {}) {
   if (!VALID_STATES.includes(newState)) {
@@ -189,6 +215,15 @@ async function transition(commandId, newState, opts = {}) {
       }
 
       continue; // lost the race; re-read and re-evaluate
+    }
+
+    // Forward-only guard: a transition to a same-or-lower rank than the
+    // command's current state (e.g. ACKNOWLEDGED -> DELIVERED, or a stale
+    // DELIVERED landing after ACKNOWLEDGED already applied) is a silent
+    // no-op - never written, never audited, never broadcast - rather than
+    // regressing the command backward.
+    if (STATE_RANK[newState] <= STATE_RANK[command.state]) {
+      return command;
     }
 
     // Compare-and-swap the real transition too, so two concurrent callers

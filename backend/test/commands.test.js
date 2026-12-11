@@ -63,7 +63,13 @@ test('controller creates a command on an active pairing', async () => {
     .set('Authorization', `Bearer ${controllerToken}`)
     .send({ type: 'START_RECORDING' });
   expect(res.status).toBe(201);
-  expect(res.body.state).toBe('PENDING');
+  // The 201 response must reflect the command's actual current state, not
+  // the PENDING row captured at INSERT time - sendFn (a no-op in this
+  // suite) may already have transitioned it by the time we respond. Assert
+  // against the real DB row rather than hardcoding an expected value, since
+  // the resulting state is a function of the sender used.
+  const row = await query('SELECT state FROM commands WHERE id = $1', [res.body.commandId]);
+  expect(res.body.state).toBe(row.rows[0].state);
 });
 
 test('controller with no active pairing cannot create a command', async () => {
@@ -274,6 +280,71 @@ test('two near-simultaneous transition attempts write exactly one audit row', as
     [commandId]
   );
   expect(Number(auditCount.rows[0].count)).toBe(1);
+});
+
+test('a backward PATCH attempt (ACKNOWLEDGED -> DELIVERED) is a no-op', async () => {
+  const { controllerToken, recorderToken } = await setupActivePairing();
+  const created = await request(app)
+    .post('/api/commands')
+    .set('Authorization', `Bearer ${controllerToken}`)
+    .send({ type: 'START_RECORDING' });
+  const commandId = created.body.commandId;
+
+  await request(app)
+    .patch(`/api/commands/${commandId}`)
+    .set('Authorization', `Bearer ${recorderToken}`)
+    .send({ state: 'ACKNOWLEDGED' })
+    .expect(200);
+
+  const auditCountBefore = await query(
+    `SELECT count(*) FROM audit_log WHERE event = 'command.transitioned' AND metadata->>'commandId' = $1`,
+    [commandId]
+  );
+
+  const backward = await request(app)
+    .patch(`/api/commands/${commandId}`)
+    .set('Authorization', `Bearer ${recorderToken}`)
+    .send({ state: 'DELIVERED' });
+
+  expect(backward.status).toBe(200);
+  expect(backward.body.state).toBe('ACKNOWLEDGED');
+
+  const auditCountAfter = await query(
+    `SELECT count(*) FROM audit_log WHERE event = 'command.transitioned' AND metadata->>'commandId' = $1`,
+    [commandId]
+  );
+  expect(Number(auditCountAfter.rows[0].count)).toBe(Number(auditCountBefore.rows[0].count));
+  expect(await query('SELECT state FROM commands WHERE id = $1', [commandId])).toMatchObject({
+    rows: [{ state: 'ACKNOWLEDGED' }],
+  });
+});
+
+test('a client PATCH targeting PENDING is rejected with 400', async () => {
+  const { controllerToken, recorderToken } = await setupActivePairing();
+  const created = await request(app)
+    .post('/api/commands')
+    .set('Authorization', `Bearer ${controllerToken}`)
+    .send({ type: 'START_RECORDING' });
+
+  const res = await request(app)
+    .patch(`/api/commands/${created.body.commandId}`)
+    .set('Authorization', `Bearer ${recorderToken}`)
+    .send({ state: 'PENDING' });
+  expect(res.status).toBe(400);
+});
+
+test('a client PATCH targeting EXPIRED is rejected with 400', async () => {
+  const { controllerToken, recorderToken } = await setupActivePairing();
+  const created = await request(app)
+    .post('/api/commands')
+    .set('Authorization', `Bearer ${controllerToken}`)
+    .send({ type: 'START_RECORDING' });
+
+  const res = await request(app)
+    .patch(`/api/commands/${created.body.commandId}`)
+    .set('Authorization', `Bearer ${recorderToken}`)
+    .send({ state: 'EXPIRED' });
+  expect(res.status).toBe(400);
 });
 
 test('creating a command writes a command.created audit row', async () => {

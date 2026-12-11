@@ -74,6 +74,14 @@ router.patch(
       const { id } = req.params;
       const { state, failureReason } = req.body;
 
+      // PENDING (reached only at creation) and EXPIRED (reached only by the
+      // internal sweep) are never valid PATCH targets for an external
+      // caller - a client PATCHing either of these is necessarily trying to
+      // force a transition that only the backend itself is allowed to make.
+      if (state === 'PENDING' || state === 'EXPIRED') {
+        return res.status(400).json({ error: `cannot PATCH a command to state ${state}` });
+      }
+
       const command = await commandService.getCommand(id);
       if (!command) {
         return res.status(404).json({ error: 'command not found' });
