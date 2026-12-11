@@ -2,6 +2,7 @@ const { WebSocketServer } = require('ws');
 const { query } = require('../db/pool');
 const { hashToken } = require('../auth/deviceAuth');
 const commandService = require('../services/commandService');
+const recordingsRouter = require('../routes/recordings');
 
 const UNAUTHORIZED_CLOSE_CODE = 4401;
 
@@ -137,6 +138,7 @@ function attachWebSocketServer(httpServer) {
   });
 
   commandService.setBroadcast(broadcastToDevice);
+  recordingsRouter.setBroadcast(broadcastToDevice);
 
   return { broadcastToDevice };
 }
