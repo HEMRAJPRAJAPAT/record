@@ -1,8 +1,13 @@
 const express = require('express');
 const { deviceAuthMiddleware } = require('../auth/deviceAuth');
 const pairingService = require('../services/pairingService');
+const { validateBody, z } = require('../middleware/validate');
 
 const router = express.Router();
+
+const claimSchema = z.object({
+  pairingCode: z.string().regex(/^\d{6}$/, 'pairingCode must be a 6-digit code'),
+});
 
 router.post('/start', deviceAuthMiddleware('recorder'), async (req, res, next) => {
   try {
@@ -13,28 +18,33 @@ router.post('/start', deviceAuthMiddleware('recorder'), async (req, res, next) =
   }
 });
 
-router.post('/claim', deviceAuthMiddleware('controller'), async (req, res, next) => {
-  try {
-    const { pairingCode } = req.body || {};
-    const pairing = await pairingService.claimPairing(req.device.id, pairingCode);
-    res.status(200).json({
-      pairingId: pairing.id,
-      status: pairing.status,
-      recorderDeviceId: pairing.recorder_device_id,
-    });
-  } catch (err) {
-    if (err instanceof pairingService.NotFoundError) {
-      return res.status(404).json({ error: 'unknown pairing code' });
+router.post(
+  '/claim',
+  deviceAuthMiddleware('controller'),
+  validateBody(claimSchema),
+  async (req, res, next) => {
+    try {
+      const { pairingCode } = req.body;
+      const pairing = await pairingService.claimPairing(req.device.id, pairingCode);
+      res.status(200).json({
+        pairingId: pairing.id,
+        status: pairing.status,
+        recorderDeviceId: pairing.recorder_device_id,
+      });
+    } catch (err) {
+      if (err instanceof pairingService.NotFoundError) {
+        return res.status(404).json({ error: 'unknown pairing code' });
+      }
+      if (err instanceof pairingService.ExpiredError) {
+        return res.status(410).json({ error: 'pairing code expired' });
+      }
+      if (err instanceof pairingService.ConflictError) {
+        return res.status(409).json({ error: 'device already has an active pairing' });
+      }
+      next(err);
     }
-    if (err instanceof pairingService.ExpiredError) {
-      return res.status(410).json({ error: 'pairing code expired' });
-    }
-    if (err instanceof pairingService.ConflictError) {
-      return res.status(409).json({ error: 'device already has an active pairing' });
-    }
-    next(err);
   }
-});
+);
 
 router.get('/me', deviceAuthMiddleware(), async (req, res, next) => {
   try {

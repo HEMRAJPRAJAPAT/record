@@ -5,8 +5,18 @@ const { deviceAuthMiddleware } = require('../auth/deviceAuth');
 const pairingService = require('../services/pairingService');
 const commandService = require('../services/commandService');
 const storageService = require('../services/storageService');
+const { validateBody, z } = require('../middleware/validate');
 
 const router = express.Router();
+
+// multipart/form-data fields arrive as strings (multer does not coerce
+// types), so durationSeconds is validated/coerced from a numeric string.
+const uploadBodySchema = z.object({
+  startCommandId: z.string().uuid(),
+  stopCommandId: z.string().uuid().optional(),
+  durationSeconds: z.coerce.number().nonnegative().optional(),
+  stopReason: z.string().optional(),
+});
 
 // Upper bound on an uploaded recording's size, independent of the claimed
 // `durationSeconds` metadata (which a client could lie about). Derived from
@@ -66,69 +76,75 @@ async function getRecordingById(id) {
   return result.rows[0] || null;
 }
 
-router.post('/', deviceAuthMiddleware('recorder'), uploadSingleFile, async (req, res, next) => {
-  try {
-    if (!req.file) {
-      return res.status(400).json({ error: 'file is required' });
-    }
-
-    const { startCommandId, stopCommandId, durationSeconds, stopReason } = req.body || {};
-
-    const pairing = await pairingService.getActivePairingForDevice(req.device.id);
-    if (!pairing) {
-      return res.status(403).json({ error: 'no active pairing' });
-    }
-
-    const startCommand = startCommandId ? await commandService.getCommand(startCommandId) : null;
-    if (!startCommand || startCommand.pairing_id !== pairing.id) {
-      return res.status(403).json({ error: 'startCommandId does not belong to this pairing' });
-    }
-
-    if (stopCommandId) {
-      const stopCommand = await commandService.getCommand(stopCommandId);
-      if (!stopCommand || stopCommand.pairing_id !== pairing.id) {
-        return res.status(403).json({ error: 'stopCommandId does not belong to this pairing' });
+router.post(
+  '/',
+  deviceAuthMiddleware('recorder'),
+  uploadSingleFile,
+  validateBody(uploadBodySchema),
+  async (req, res, next) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: 'file is required' });
       }
-    }
 
-    const filePath = await storageService.save(req.file.buffer, req.file.originalname);
+      const { startCommandId, stopCommandId, durationSeconds, stopReason } = req.body;
 
-    const result = await query(
-      `INSERT INTO recordings
-         (pairing_id, start_command_id, stop_command_id, file_path, duration_seconds, size_bytes, status, stop_reason, completed_at)
-       VALUES ($1, $2, $3, $4, $5, $6, 'completed', $7, now())
-       RETURNING *`,
-      [
-        pairing.id,
-        startCommandId,
-        stopCommandId || null,
-        filePath,
-        durationSeconds != null ? Number(durationSeconds) : null,
-        req.file.size,
-        stopReason || null,
-      ]
-    );
-
-    const recording = result.rows[0];
-
-    if (pairing.controller_device_id) {
-      try {
-        broadcastToDevice(pairing.controller_device_id, {
-          type: 'recording.created',
-          recordingId: recording.id,
-          status: recording.status,
-        });
-      } catch (err) {
-        // A broadcast failure must never undo the upload that already
-        // completed successfully.
+      const pairing = await pairingService.getActivePairingForDevice(req.device.id);
+      if (!pairing) {
+        return res.status(403).json({ error: 'no active pairing' });
       }
-    }
 
-    res.status(201).json({ recordingId: recording.id, status: recording.status });
-  } catch (err) {
-    next(err);
+      const startCommand = startCommandId ? await commandService.getCommand(startCommandId) : null;
+      if (!startCommand || startCommand.pairing_id !== pairing.id) {
+        return res.status(403).json({ error: 'startCommandId does not belong to this pairing' });
+      }
+
+      if (stopCommandId) {
+        const stopCommand = await commandService.getCommand(stopCommandId);
+        if (!stopCommand || stopCommand.pairing_id !== pairing.id) {
+          return res.status(403).json({ error: 'stopCommandId does not belong to this pairing' });
+        }
+      }
+
+      const filePath = await storageService.save(req.file.buffer, req.file.originalname);
+
+      const result = await query(
+        `INSERT INTO recordings
+           (pairing_id, start_command_id, stop_command_id, file_path, duration_seconds, size_bytes, status, stop_reason, completed_at)
+         VALUES ($1, $2, $3, $4, $5, $6, 'completed', $7, now())
+         RETURNING *`,
+        [
+          pairing.id,
+          startCommandId,
+          stopCommandId || null,
+          filePath,
+          durationSeconds != null ? Number(durationSeconds) : null,
+          req.file.size,
+          stopReason || null,
+        ]
+      );
+
+      const recording = result.rows[0];
+
+      if (pairing.controller_device_id) {
+        try {
+          broadcastToDevice(pairing.controller_device_id, {
+            type: 'recording.created',
+            recordingId: recording.id,
+            status: recording.status,
+          });
+        } catch (err) {
+          // A broadcast failure must never undo the upload that already
+          // completed successfully.
+        }
+      }
+
+      res.status(201).json({ recordingId: recording.id, status: recording.status });
+    } catch (err) {
+      next(err);
+    }
   }
-});
+);
 
 router.get('/', deviceAuthMiddleware('controller'), async (req, res, next) => {
   try {

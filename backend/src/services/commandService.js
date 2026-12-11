@@ -1,5 +1,6 @@
 const { query } = require('../db/pool');
 const fcmService = require('./fcmService');
+const { logAudit } = require('./auditService');
 
 const COMMAND_TTL_MS = 120_000;
 
@@ -91,13 +92,6 @@ async function notifyCommandUpdated(pairingId, commandId, state, failureReason) 
     // A broadcast failure (bad DB lookup, socket error, etc.) must never
     // break the transition that already committed successfully.
   }
-}
-
-async function logAudit(event, metadata) {
-  await query(`INSERT INTO audit_log (event, metadata) VALUES ($1, $2)`, [
-    event,
-    JSON.stringify(metadata),
-  ]);
 }
 
 async function createCommand(pairingId, type, sendFn = sendCommand) {

@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const { query } = require('../db/pool');
+const { logAudit } = require('./auditService');
 
 const PAIRING_CODE_TTL_MS = 600_000; // 10 minutes
 
@@ -64,7 +65,14 @@ async function claimPairing(controllerDeviceId, pairingCode) {
       throw new NotFoundError('unknown pairing code');
     }
 
-    return updateResult.rows[0];
+    const claimed = updateResult.rows[0];
+    await logAudit(
+      'pairing.claimed',
+      { pairingId: claimed.id, recorderDeviceId: claimed.recorder_device_id, controllerDeviceId },
+      controllerDeviceId
+    );
+
+    return claimed;
   } catch (err) {
     if (err.code === '23505') {
       throw new ConflictError('device already has an active pairing');
