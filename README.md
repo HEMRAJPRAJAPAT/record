@@ -24,6 +24,23 @@ Copy `backend/.env.example` to `backend/.env` and fill in values:
   explicit credential tests) starts and runs fine with this unset until real
   Firebase project credentials are available.
 
+`npm start` loads `backend/.env` automatically (via Node's `--env-file-if-exists`
+flag; requires Node 20.6+), so `DATABASE_URL` and friends only need to be set
+in that file, not re-exported in your shell.
+
+### Database setup
+
+Create the database named in `DATABASE_URL`, then apply the schema:
+
+```bash
+createdb record   # or whatever database name DATABASE_URL points at
+psql -f backend/src/db/schema.sql "$DATABASE_URL"
+```
+
+Do this after creating `backend/.env` (so `DATABASE_URL` is defined) and
+before `npm start`/`npm test` — the server does not apply the schema itself,
+and connects to an empty database otherwise.
+
 ### Running
 
 ```bash

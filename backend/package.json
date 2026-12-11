@@ -3,8 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "start": "node src/server.js",
-    "test": "jest"
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "test": "jest --runInBand"
   },
   "dependencies": {
     "express": "^5.3.0",
