@@ -1,4 +1,5 @@
 const { query } = require('../db/pool');
+const fcmService = require('./fcmService');
 
 const COMMAND_TTL_MS = 120_000;
 
@@ -9,11 +10,46 @@ class NotFoundError extends Error {}
 class ValidationError extends Error {}
 class CommandExpiredError extends Error {}
 
-// Injectable hook for Task 6's real FCM push. Defaults to a no-op so this
-// task's logic never depends on fcmService existing. Task 6 wires in the
-// real sender via `setSendCommand`, or a caller can pass a one-off `sendFn`
-// to `createCommand` — neither requires editing the state machine below.
-let sendCommand = async () => {};
+async function getRecorderFcmToken(pairingId) {
+  const result = await query(
+    `SELECT d.fcm_token
+     FROM pairings p
+     JOIN devices d ON d.id = p.recorder_device_id
+     WHERE p.id = $1`,
+    [pairingId]
+  );
+  return result.rows[0] ? result.rows[0].fcm_token : null;
+}
+
+async function deliverViaFcm(command) {
+  const fcmToken = await getRecorderFcmToken(command.pairing_id);
+
+  if (!fcmToken) {
+    // No registered push target for this recorder (e.g. it never called
+    // POST /api/devices/fcm-token). There is nothing to send to, so this is
+    // not treated as a delivery failure: the command is left PENDING rather
+    // than forced to FAILED.
+    return;
+  }
+
+  const result = await fcmService.sendCommand(fcmToken, {
+    commandId: command.id,
+    type: command.type,
+  });
+
+  if (result.success) {
+    await transition(command.id, 'DELIVERED');
+  } else {
+    await transition(command.id, 'FAILED', { failureReason: result.error });
+  }
+}
+
+// Injectable hook for the real FCM push. Defaults to the real
+// fcmService-backed sender (`deliverViaFcm`, above); `setSendCommand` lets a
+// caller override it globally (e.g. in tests), and `createCommand`'s
+// optional `sendFn` param lets a caller override it per-call — neither
+// requires editing the state machine below.
+let sendCommand = deliverViaFcm;
 
 function setSendCommand(fn) {
   sendCommand = fn;
