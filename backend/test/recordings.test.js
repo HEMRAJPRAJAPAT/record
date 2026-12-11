@@ -5,6 +5,7 @@ const app = require('../src/app');
 const { query, pool } = require('../src/db/pool');
 const commandService = require('../src/services/commandService');
 const recordingsRouter = require('../src/routes/recordings');
+const storageService = require('../src/services/storageService');
 
 // This suite never exercises FCM delivery; inject a no-op sender exactly as
 // commands.test.js does, so no pairing needs a registered fcm_token.
@@ -169,6 +170,71 @@ test('an upload exceeding the configured size limit is rejected with 413, not a 
     .set('Authorization', `Bearer ${recorderToken}`);
   expect(after.status).toBe(403); // wrong role for this endpoint, but a real response
 }, 30000);
+
+test('a fractional durationSeconds is rejected with 400 and never writes a file', async () => {
+  const { recorderToken, startCommandId } = await setupActivePairingWithStartCommand();
+  const saveSpy = jest.spyOn(storageService, 'save');
+
+  const res = await request(app)
+    .post('/api/recordings')
+    .set('Authorization', `Bearer ${recorderToken}`)
+    .field('startCommandId', startCommandId)
+    .field('durationSeconds', '12.5')
+    .field('stopReason', 'command')
+    .attach('file', Buffer.from('fake-audio'), 'clip.m4a');
+
+  expect(res.status).toBe(400);
+  expect(saveSpy).not.toHaveBeenCalled();
+
+  saveSpy.mockRestore();
+});
+
+test('durationSeconds over MAX_RECORDING_DURATION_SECONDS is rejected with 400', async () => {
+  const { recorderToken, startCommandId } = await setupActivePairingWithStartCommand();
+  const res = await request(app)
+    .post('/api/recordings')
+    .set('Authorization', `Bearer ${recorderToken}`)
+    .field('startCommandId', startCommandId)
+    .field('durationSeconds', String(storageService.MAX_RECORDING_DURATION_SECONDS + 1))
+    .field('stopReason', 'command')
+    .attach('file', Buffer.from('fake-audio'), 'clip.m4a');
+
+  expect(res.status).toBe(400);
+});
+
+test('a DB insert failure after the file is written removes the orphaned file instead of leaking it', async () => {
+  const { recorderToken, startCommandId } = await setupActivePairingWithStartCommand();
+
+  const saveSpy = jest.spyOn(storageService, 'save');
+  const originalQuery = pool.query.bind(pool);
+  const querySpy = jest.spyOn(pool, 'query').mockImplementation((text, params) => {
+    if (typeof text === 'string' && text.includes('INSERT INTO recordings')) {
+      return Promise.reject(new Error('simulated db failure'));
+    }
+    return originalQuery(text, params);
+  });
+
+  const res = await request(app)
+    .post('/api/recordings')
+    .set('Authorization', `Bearer ${recorderToken}`)
+    .field('startCommandId', startCommandId)
+    .field('durationSeconds', '12')
+    .field('stopReason', 'command')
+    .attach('file', Buffer.from('fake-audio'), 'clip.m4a');
+
+  querySpy.mockRestore();
+
+  expect(res.status).toBe(500);
+  expect(saveSpy.mock.results.length).toBeGreaterThan(0);
+  const savedPath = await saveSpy.mock.results[0].value;
+  saveSpy.mockRestore();
+
+  const absolute = path.join(__dirname, '../data/recordings', savedPath);
+  expect(fs.existsSync(absolute)).toBe(false);
+
+  const rows = await query('SELECT * FROM recordings WHERE start_command_id = $1', [startCommandId]);
+  expect(rows.rows.length).toBe(0);
+});
 
 test('a recorder with no active pairing cannot upload', async () => {
   const { deviceToken } = await registerDevice('recorder');

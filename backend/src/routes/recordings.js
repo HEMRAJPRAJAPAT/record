@@ -11,10 +11,30 @@ const router = express.Router();
 
 // multipart/form-data fields arrive as strings (multer does not coerce
 // types), so durationSeconds is validated/coerced from a numeric string.
+//
+// `recordings.duration_seconds` is an INTEGER column, so a fractional value
+// (e.g. 12.5) would previously pass this schema and then fail the INSERT
+// with a DB error - by which point the uploaded file had already been
+// written to disk and was never cleaned up. Reject fractional input
+// outright (rather than silently rounding it): durationSeconds is supposed
+// to be the client's own measurement of a whole-second duration, so a
+// fractional value indicates a bug in the caller that's worth surfacing as
+// a 400 rather than quietly reinterpreting. Also cap it at
+// MAX_RECORDING_DURATION_SECONDS (the same 2-hour bound storageService's
+// upload-size comment reasons from), independent of the DB failing an
+// out-of-range insert.
 const uploadBodySchema = z.object({
   startCommandId: z.string().uuid(),
   stopCommandId: z.string().uuid().optional(),
-  durationSeconds: z.coerce.number().nonnegative().optional(),
+  durationSeconds: z.coerce
+    .number()
+    .int('durationSeconds must be a whole number of seconds')
+    .nonnegative()
+    .max(
+      storageService.MAX_RECORDING_DURATION_SECONDS,
+      `durationSeconds must be at most ${storageService.MAX_RECORDING_DURATION_SECONDS}`
+    )
+    .optional(),
   stopReason: z.string().optional(),
 });
 
@@ -108,21 +128,35 @@ router.post(
 
       const filePath = await storageService.save(req.file.buffer, req.file.originalname);
 
-      const result = await query(
-        `INSERT INTO recordings
-           (pairing_id, start_command_id, stop_command_id, file_path, duration_seconds, size_bytes, status, stop_reason, completed_at)
-         VALUES ($1, $2, $3, $4, $5, $6, 'completed', $7, now())
-         RETURNING *`,
-        [
-          pairing.id,
-          startCommandId,
-          stopCommandId || null,
-          filePath,
-          durationSeconds != null ? Number(durationSeconds) : null,
-          req.file.size,
-          stopReason || null,
-        ]
-      );
+      let result;
+      try {
+        result = await query(
+          `INSERT INTO recordings
+             (pairing_id, start_command_id, stop_command_id, file_path, duration_seconds, size_bytes, status, stop_reason, completed_at)
+           VALUES ($1, $2, $3, $4, $5, $6, 'completed', $7, now())
+           RETURNING *`,
+          [
+            pairing.id,
+            startCommandId,
+            stopCommandId || null,
+            filePath,
+            durationSeconds != null ? Number(durationSeconds) : null,
+            req.file.size,
+            stopReason || null,
+          ]
+        );
+      } catch (err) {
+        // The file was already written to disk above; if the DB insert
+        // recording its metadata fails for any reason, that file is now
+        // orphaned (unreachable through any recording row) unless removed
+        // here before the error propagates.
+        try {
+          await storageService.remove(filePath);
+        } catch (removeErr) {
+          console.error('failed to remove orphaned recording file after insert failure:', removeErr);
+        }
+        return next(err);
+      }
 
       const recording = result.rows[0];
 

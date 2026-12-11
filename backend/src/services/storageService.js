@@ -35,8 +35,24 @@ function read(relativePath) {
   return fs.createReadStream(path.join(BASE_DIR, relativePath));
 }
 
+// Deletes a file previously returned by `save` - used to clean up an
+// orphaned upload when a later step (e.g. the DB insert recording its
+// metadata) fails after the file was already written to disk. Resolves
+// even if the file is already gone, since the goal is simply "no orphan
+// remains", not reporting on whether one happened to already be cleaned up.
+async function remove(relativePath) {
+  try {
+    await fs.promises.unlink(path.join(BASE_DIR, relativePath));
+  } catch (err) {
+    if (err.code !== 'ENOENT') {
+      throw err;
+    }
+  }
+}
+
 module.exports = {
   MAX_RECORDING_DURATION_SECONDS,
   save,
   read,
+  remove,
 };
