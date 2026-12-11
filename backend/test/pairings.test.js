@@ -22,6 +22,14 @@ async function insertExpiredPairingCode() {
   return code;
 }
 
+async function insertPendingPairingWithCode(recorderDeviceId, code, expiresAt) {
+  await query(
+    `INSERT INTO pairings (recorder_device_id, pairing_code, pairing_code_expires_at, status)
+     VALUES ($1, $2, $3, 'pending')`,
+    [recorderDeviceId, code, expiresAt]
+  );
+}
+
 test('recorder starts pairing and gets a 6-digit code', async () => {
   const { deviceToken } = await registerDevice('recorder');
   const res = await request(app).post('/api/pairings/start').set('Authorization', `Bearer ${deviceToken}`);
@@ -105,4 +113,35 @@ test('GET /pairings/me returns the active pairing for both sides', async () => {
   const controllerMe = await request(app).get('/api/pairings/me').set('Authorization', `Bearer ${controller.deviceToken}`);
   expect(controllerMe.status).toBe(200);
   expect(controllerMe.body.counterpartDeviceId).toBe(recorder.deviceId);
+});
+
+test('an unswept expired pending row never shadows a live pending row sharing the same code', async () => {
+  const staleRecorder = await registerDevice('recorder');
+  const liveRecorder = await registerDevice('recorder');
+  const controller = await registerDevice('controller');
+  const sharedCode = '654321';
+
+  // Created first (older created_at), but still live.
+  await insertPendingPairingWithCode(
+    liveRecorder.deviceId,
+    sharedCode,
+    new Date(Date.now() + 60_000)
+  );
+
+  // Created second (newer created_at), but already expired and never swept.
+  // A naive "most recent row with this code" lookup would pick this one.
+  await insertPendingPairingWithCode(
+    staleRecorder.deviceId,
+    sharedCode,
+    new Date(Date.now() - 60_000)
+  );
+
+  const res = await request(app)
+    .post('/api/pairings/claim')
+    .set('Authorization', `Bearer ${controller.deviceToken}`)
+    .send({ pairingCode: sharedCode });
+
+  expect(res.status).toBe(200);
+  expect(res.body.status).toBe('active');
+  expect(res.body.recorderDeviceId).toBe(liveRecorder.deviceId);
 });

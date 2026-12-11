@@ -26,18 +26,29 @@ async function startPairing(recorderDeviceId) {
 }
 
 async function claimPairing(controllerDeviceId, pairingCode) {
-  const result = await query(
-    `SELECT * FROM pairings WHERE pairing_code = $1 AND status = 'pending' ORDER BY created_at DESC LIMIT 1`,
+  // Prefer a still-valid pending row for this code. Expired, unswept rows
+  // must never shadow a genuinely live one that happens to share the code.
+  const liveResult = await query(
+    `SELECT * FROM pairings
+     WHERE pairing_code = $1 AND status = 'pending' AND pairing_code_expires_at > now()
+     ORDER BY created_at DESC LIMIT 1`,
     [pairingCode]
   );
 
-  if (result.rows.length === 0) {
-    throw new NotFoundError('unknown pairing code');
-  }
+  let pairing;
 
-  const pairing = result.rows[0];
+  if (liveResult.rows.length > 0) {
+    pairing = liveResult.rows[0];
+  } else {
+    const expiredResult = await query(
+      `SELECT * FROM pairings WHERE pairing_code = $1 AND status = 'pending' ORDER BY created_at DESC LIMIT 1`,
+      [pairingCode]
+    );
 
-  if (new Date(pairing.pairing_code_expires_at).getTime() < Date.now()) {
+    if (expiredResult.rows.length === 0) {
+      throw new NotFoundError('unknown pairing code');
+    }
+
     throw new ExpiredError('pairing code expired');
   }
 
