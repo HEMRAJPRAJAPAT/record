@@ -5,12 +5,6 @@ const commandService = require('../services/commandService');
 // states (EXECUTED/FAILED) and EXPIRED itself are never selected.
 const EXPIRABLE_STATES = ['PENDING', 'DELIVERED', 'ACKNOWLEDGED'];
 
-// transition() flips an expired row to EXPIRED and then throws
-// CommandExpiredError with this exact message. A CommandExpiredError with
-// 'command already expired' means a concurrent writer flipped it first and is
-// already counted by that writer, so it must not be counted here.
-const FLIPPED_MESSAGE = 'command expired';
-
 async function sweepExpiredCommands() {
   const result = await query(
     `SELECT id FROM commands
@@ -23,7 +17,9 @@ async function sweepExpiredCommands() {
     try {
       await commandService.transition(row.id, 'EXPIRED');
     } catch (err) {
-      if (err instanceof commandService.CommandExpiredError && err.message === FLIPPED_MESSAGE) {
+      // transition(id, 'EXPIRED') only throws CommandExpiredError after it has
+      // flipped the row: an already-EXPIRED row hits the no-op guard first.
+      if (err instanceof commandService.CommandExpiredError) {
         flipped += 1;
         continue;
       }

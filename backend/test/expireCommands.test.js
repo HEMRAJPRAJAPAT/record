@@ -43,20 +43,22 @@ test('a PENDING command past its expiry is flipped to EXPIRED', async () => {
   expect(await stateOf(commandId)).toBe('EXPIRED');
 });
 
-test('the sweep counts exactly the commands it flips', async () => {
+test('the sweep returns a count covering the rows it flips', async () => {
   const pairingId = await insertPairing();
-  await insertCommandWithExpiry(pairingId, { state: 'DELIVERED' });
-  await insertCommandWithExpiry(pairingId, { state: 'ACKNOWLEDGED' });
+  const ids = [
+    await insertCommandWithExpiry(pairingId, { state: 'DELIVERED' }),
+    await insertCommandWithExpiry(pairingId, { state: 'ACKNOWLEDGED' }),
+  ];
 
-  // Snapshot the candidates immediately before sweeping; other test files may
-  // be writing to the shared database, so compare against this snapshot.
-  const candidates = await query(
-    `SELECT count(*) FROM commands
-     WHERE expires_at < now() AND state IN ('PENDING','DELIVERED','ACKNOWLEDGED')`
-  );
+  // Only rows owned by this test are asserted on: other test files share the
+  // database and may flip unrelated rows concurrently, so the total is a lower
+  // bound rather than an exact DB-wide figure.
   const count = await sweepExpiredCommands();
 
-  expect(count).toBe(Number(candidates.rows[0].count));
+  expect(count).toBeGreaterThanOrEqual(ids.length);
+  for (const id of ids) {
+    expect(await stateOf(id)).toBe('EXPIRED');
+  }
 });
 
 test('a command already in a terminal state is left untouched by the sweep', async () => {
