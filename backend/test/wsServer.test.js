@@ -74,6 +74,39 @@ test('connecting with no token closes with code 4401', async () => {
   expect(code).toBe(4401);
 });
 
+test('a connection that errors on the server side does not crash the process', async () => {
+  // Node's EventEmitter rethrows an 'error' event with zero listeners,
+  // which would surface here as an uncaughtException and (outside a test
+  // harness) crash the whole process. Guard against a regression of the
+  // ws.on('error', ...) handler in wsServer.js by asserting no
+  // uncaughtException fires for the duration of this test.
+  const uncaughtHandler = jest.fn();
+  process.on('uncaughtException', uncaughtHandler);
+
+  try {
+    const { deviceToken } = await registerDevice('controller');
+    const ws = new WebSocket(`ws://localhost:${port}/ws?token=${deviceToken}`);
+    await new Promise(resolve => ws.on('open', resolve));
+
+    // Write a raw, protocol-invalid WebSocket frame directly on the
+    // underlying TCP socket (bypassing the `ws` library's own framing):
+    // FIN=1, RSV=000, opcode=0xF (reserved/invalid), length=0. This makes
+    // the server's Receiver emit a real 'error' event on that connection's
+    // WebSocket instance — exactly the condition the fix guards against —
+    // rather than merely simulating one.
+    await new Promise((resolve, reject) => {
+      ws._socket.write(Buffer.from([0x8f, 0x00]), err => (err ? reject(err) : resolve()));
+    });
+
+    // Give the server a tick to receive and process the bad frame.
+    await new Promise(resolve => setTimeout(resolve, 200));
+  } finally {
+    process.removeListener('uncaughtException', uncaughtHandler);
+  }
+
+  expect(uncaughtHandler).not.toHaveBeenCalled();
+});
+
 test('a command transition broadcasts command.updated to the connected controller', async () => {
   const { controllerToken, recorderToken } = await setupActivePairing();
   const ws = new WebSocket(`ws://localhost:${port}/ws?token=${controllerToken}`);

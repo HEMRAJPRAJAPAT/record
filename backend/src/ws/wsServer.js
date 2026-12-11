@@ -67,43 +67,73 @@ function attachWebSocketServer(httpServer) {
   });
 
   wss.on('connection', async (ws, request) => {
-    const url = new URL(request.url, 'http://localhost');
-    const token = url.searchParams.get('token');
-
-    if (!token) {
-      ws.close(UNAUTHORIZED_CLOSE_CODE, 'missing token');
-      return;
-    }
-
-    const tokenHash = hashToken(token);
-
-    let result;
-    try {
-      result = await query('SELECT id, role FROM devices WHERE token_hash = $1', [tokenHash]);
-    } catch (err) {
-      ws.close(UNAUTHORIZED_CLOSE_CODE, 'invalid token');
-      return;
-    }
-
-    if (result.rows.length === 0) {
-      ws.close(UNAUTHORIZED_CLOSE_CODE, 'invalid token');
-      return;
-    }
-
-    const device = result.rows[0];
-
-    // The socket may already have been closed (e.g. client disconnected)
-    // while the token lookup above was in flight.
-    if (ws.readyState !== ws.OPEN) {
-      return;
-    }
-
-    ws.deviceId = device.id;
-    addSocket(device.id, ws);
-
-    ws.on('close', () => {
-      removeSocket(device.id, ws);
+    // Node's EventEmitter rethrows an 'error' event that has zero
+    // listeners, which would crash the whole process on a single flaky
+    // client (protocol violation, abrupt network reset, etc.). Register
+    // this immediately, before any `await`, so there is never a window
+    // where an errored socket has no listener.
+    ws.on('error', () => {
+      // Swallow: the socket is torn down by the underlying 'ws' library on
+      // error (a subsequent 'close' event, if any, still runs
+      // removeSocket). Nothing else to do here — just prevent the crash.
     });
+
+    try {
+      const url = new URL(request.url, 'http://localhost');
+      const token = url.searchParams.get('token');
+
+      if (!token) {
+        ws.close(UNAUTHORIZED_CLOSE_CODE, 'missing token');
+        return;
+      }
+
+      const tokenHash = hashToken(token);
+
+      let result;
+      try {
+        result = await query('SELECT id, role FROM devices WHERE token_hash = $1', [tokenHash]);
+      } catch (err) {
+        // Collapsed into the same 4401 "invalid token" close as a
+        // genuinely bad token: unlike the HTTP middleware (which can
+        // return a distinct 500), a WebSocket close code has no
+        // equivalent "the server broke" signal separate from
+        // "unauthorized", so a DB failure here is intentionally treated
+        // the same as an unauthenticated connection rather than left to
+        // hang.
+        ws.close(UNAUTHORIZED_CLOSE_CODE, 'invalid token');
+        return;
+      }
+
+      if (result.rows.length === 0) {
+        ws.close(UNAUTHORIZED_CLOSE_CODE, 'invalid token');
+        return;
+      }
+
+      const device = result.rows[0];
+
+      // The socket may already have been closed (e.g. client disconnected)
+      // while the token lookup above was in flight.
+      if (ws.readyState !== ws.OPEN) {
+        return;
+      }
+
+      ws.deviceId = device.id;
+      addSocket(device.id, ws);
+
+      ws.on('close', () => {
+        removeSocket(device.id, ws);
+      });
+    } catch (err) {
+      // Widen coverage beyond the DB query above: an unexpected throw from
+      // hashToken (or anything else in this handler) must never surface
+      // as an unhandled rejection, since this is an async event-listener
+      // callback with no caller to catch it.
+      try {
+        ws.close(UNAUTHORIZED_CLOSE_CODE, 'invalid token');
+      } catch (closeErr) {
+        // Socket may already be closed/closing; nothing more to do.
+      }
+    }
   });
 
   commandService.setBroadcast(broadcastToDevice);
