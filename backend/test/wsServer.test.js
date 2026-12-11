@@ -2,9 +2,9 @@ const http = require('http');
 const request = require('supertest');
 const WebSocket = require('ws');
 const app = require('../src/app');
-const { pool } = require('../src/db/pool');
+const { pool, query } = require('../src/db/pool');
 const commandService = require('../src/services/commandService');
-const { attachWebSocketServer } = require('../src/ws/wsServer');
+const { attachWebSocketServer, INTERNAL_ERROR_CLOSE_CODE } = require('../src/ws/wsServer');
 
 // This suite exercises the WebSocket relay, not FCM delivery — none of its
 // pairings register an fcm_token. Inject a no-op sender, same as
@@ -105,6 +105,34 @@ test('a connection that errors on the server side does not crash the process', a
   }
 
   expect(uncaughtHandler).not.toHaveBeenCalled();
+});
+
+test('a freshly-connected controller immediately receives the recorder\'s current device.status', async () => {
+  const { recorderDeviceId, controllerToken } = await setupActivePairing();
+  await query('UPDATE devices SET last_seen_at = now() WHERE id = $1', [recorderDeviceId]);
+
+  const ws = new WebSocket(`ws://localhost:${port}/ws?token=${controllerToken}`);
+  const messagePromise = new Promise(resolve => ws.on('message', data => resolve(JSON.parse(data))));
+  await new Promise(resolve => ws.on('open', resolve));
+
+  const message = await messagePromise;
+  expect(message).toEqual({ type: 'device.status', recorderOnline: true });
+
+  ws.close();
+});
+
+test('a DB failure during WS token lookup closes with 1011, not 4401', async () => {
+  const { deviceToken } = await registerDevice('controller');
+
+  const spy = jest.spyOn(pool, 'query').mockImplementation(() => Promise.reject(new Error('simulated db failure')));
+  try {
+    const ws = new WebSocket(`ws://localhost:${port}/ws?token=${deviceToken}`);
+    const code = await new Promise(resolve => ws.on('close', resolve));
+    expect(code).toBe(INTERNAL_ERROR_CLOSE_CODE);
+    expect(code).not.toBe(4401);
+  } finally {
+    spy.mockRestore();
+  }
 });
 
 test('a command transition broadcasts command.updated to the connected controller', async () => {

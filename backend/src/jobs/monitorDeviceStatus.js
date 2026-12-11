@@ -82,4 +82,5 @@ module.exports = {
   checkDeviceStatus,
   startDeviceStatusMonitor,
   setBroadcast,
+  isOnline,
 };

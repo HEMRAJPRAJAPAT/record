@@ -3,8 +3,46 @@ const { query } = require('../db/pool');
 const { hashToken } = require('../auth/deviceAuth');
 const commandService = require('../services/commandService');
 const recordingsRouter = require('../routes/recordings');
+const { isOnline } = require('../jobs/monitorDeviceStatus');
 
 const UNAUTHORIZED_CLOSE_CODE = 4401;
+// Not a bad-token close: used when the connection cannot be authenticated
+// because of a server-side failure (e.g. a DB outage during the token
+// lookup), as opposed to a genuinely missing/invalid token. 1011 is a real
+// WS close code meaning "internal server error".
+const INTERNAL_ERROR_CLOSE_CODE = 1011;
+
+// Looks up the recorder's current online status for a freshly-authenticated
+// controller connection, and sends it immediately as a `device.status`
+// message - mirrors monitorDeviceStatus.js's own query/isOnline logic so a
+// controller that connects (or reconnects) well after the last flip isn't
+// left guessing until the next one.
+async function sendInitialDeviceStatus(ws, device) {
+  if (device.role !== 'controller') {
+    return;
+  }
+
+  try {
+    const result = await query(
+      `SELECT d.last_seen_at
+       FROM pairings p
+       JOIN devices d ON d.id = p.recorder_device_id
+       WHERE p.controller_device_id = $1 AND p.status = 'active'
+       LIMIT 1`,
+      [device.id]
+    );
+
+    if (result.rows.length === 0 || ws.readyState !== ws.OPEN) {
+      return;
+    }
+
+    ws.send(JSON.stringify({ type: 'device.status', recorderOnline: isOnline(result.rows[0].last_seen_at) }));
+  } catch (err) {
+    // Best-effort: a failure here must not tear down the connection, which
+    // has already been authenticated successfully. The periodic monitor
+    // will still deliver the status on its next flip.
+  }
+}
 
 // Attaches a WebSocket endpoint at `/ws` to an existing http.Server, and
 // wires commandService's broadcast hook to it so that command transitions
@@ -94,14 +132,17 @@ function attachWebSocketServer(httpServer) {
       try {
         result = await query('SELECT id, role FROM devices WHERE token_hash = $1', [tokenHash]);
       } catch (err) {
-        // Collapsed into the same 4401 "invalid token" close as a
-        // genuinely bad token: unlike the HTTP middleware (which can
-        // return a distinct 500), a WebSocket close code has no
-        // equivalent "the server broke" signal separate from
-        // "unauthorized", so a DB failure here is intentionally treated
-        // the same as an unauthenticated connection rather than left to
-        // hang.
-        ws.close(UNAUTHORIZED_CLOSE_CODE, 'invalid token');
+        // A DB/lookup failure is a distinct condition from a bad token: a
+        // client that sees 4401 here would reasonably wipe its stored
+        // credential and re-register, which would permanently lock it out
+        // after nothing more than a transient DB outage. Use 1011
+        // ("internal server error") instead, which does not imply the
+        // token itself was ever invalid.
+        try {
+          ws.close(INTERNAL_ERROR_CLOSE_CODE, 'internal server error');
+        } catch (closeErr) {
+          // Socket may already be closed/closing; nothing more to do.
+        }
         return;
       }
 
@@ -124,6 +165,8 @@ function attachWebSocketServer(httpServer) {
       ws.on('close', () => {
         removeSocket(device.id, ws);
       });
+
+      await sendInitialDeviceStatus(ws, device);
     } catch (err) {
       // Widen coverage beyond the DB query above: an unexpected throw from
       // hashToken (or anything else in this handler) must never surface
@@ -143,4 +186,4 @@ function attachWebSocketServer(httpServer) {
   return { broadcastToDevice };
 }
 
-module.exports = { attachWebSocketServer, UNAUTHORIZED_CLOSE_CODE };
+module.exports = { attachWebSocketServer, UNAUTHORIZED_CLOSE_CODE, INTERNAL_ERROR_CLOSE_CODE };
