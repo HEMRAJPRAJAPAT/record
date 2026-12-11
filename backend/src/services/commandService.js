@@ -60,6 +60,39 @@ function setSendCommand(fn) {
   sendCommand = fn;
 }
 
+// Injectable hook for relaying live status to the pairing's controller over
+// WebSocket (see ../ws/wsServer.js, which calls setBroadcast with its real
+// broadcastToDevice). Defaults to a no-op so this module has no hard
+// dependency on the `ws` library or on a WebSocket server being attached
+// (e.g. plain unit tests of commandService, or routes that never wire one).
+let broadcastToDevice = () => {};
+
+function setBroadcast(fn) {
+  broadcastToDevice = fn;
+}
+
+async function notifyCommandUpdated(pairingId, commandId, state, failureReason) {
+  try {
+    const pairingResult = await query(
+      'SELECT controller_device_id FROM pairings WHERE id = $1',
+      [pairingId]
+    );
+    const controllerDeviceId = pairingResult.rows[0] && pairingResult.rows[0].controller_device_id;
+    if (!controllerDeviceId) {
+      return;
+    }
+
+    const message = { type: 'command.updated', commandId, state };
+    if (failureReason) {
+      message.failureReason = failureReason;
+    }
+    broadcastToDevice(controllerDeviceId, message);
+  } catch (err) {
+    // A broadcast failure (bad DB lookup, socket error, etc.) must never
+    // break the transition that already committed successfully.
+  }
+}
+
 async function logAudit(event, metadata) {
   await query(`INSERT INTO audit_log (event, metadata) VALUES ($1, $2)`, [
     event,
@@ -157,6 +190,7 @@ async function transition(commandId, newState, opts = {}) {
           from: command.state,
           to: 'EXPIRED',
         });
+        await notifyCommandUpdated(command.pairing_id, commandId, 'EXPIRED', null);
         throw new CommandExpiredError('command expired');
       }
 
@@ -179,6 +213,7 @@ async function transition(commandId, newState, opts = {}) {
         from: command.state,
         to: newState,
       });
+      await notifyCommandUpdated(command.pairing_id, commandId, newState, failureReason);
       return updateResult.rows[0];
     }
 
@@ -203,6 +238,7 @@ module.exports = {
   getCommand,
   transition,
   setSendCommand,
+  setBroadcast,
   NotFoundError,
   ValidationError,
   CommandExpiredError,
