@@ -34,15 +34,37 @@ async function sweepExpiredCommands() {
 }
 
 function startExpirySweep(intervalMs) {
+  // Overlap guard: if a previous tick's sweep is still in flight (e.g. a
+  // slow query, or an interval shorter than a sweep can reliably complete
+  // in), skip this tick entirely rather than starting a second concurrent
+  // sweep. Without this, overlapping sweeps can accumulate a backlog of
+  // in-flight queries against the same rows under a short interval.
+  let running = false;
+  let currentRun = Promise.resolve();
   const timer = setInterval(() => {
-    sweepExpiredCommands().catch(err => {
-      console.error('expiry sweep failed:', err);
-    });
+    if (running) {
+      return;
+    }
+    running = true;
+    currentRun = sweepExpiredCommands()
+      .catch(err => {
+        console.error('expiry sweep failed:', err);
+      })
+      .finally(() => {
+        running = false;
+      });
   }, intervalMs);
 
   return {
-    stop() {
+    // Async: clears the timer (no further ticks will start) and also waits
+    // out any tick that was already in flight at the moment stop() was
+    // called. Without this, a caller that stops the sweep and immediately
+    // does something time-sensitive (e.g. inserting a fresh row that must
+    // never be swept) can still race a stray already-started sweep that
+    // finishes just after stop() returns.
+    async stop() {
       clearInterval(timer);
+      await currentRun;
     },
   };
 }

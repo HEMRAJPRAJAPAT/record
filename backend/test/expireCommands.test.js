@@ -103,7 +103,11 @@ test('startExpirySweep runs periodically and stop() halts it', async () => {
   await new Promise(resolve => setTimeout(resolve, 300));
   expect(await stateOf(first)).toBe('EXPIRED');
 
-  handle.stop();
+  // Await stop() so a sweep tick that was already in flight when stop() was
+  // called (not merely the next scheduled one) is guaranteed to have
+  // finished before "second" is inserted below - otherwise that stray tick
+  // could still catch "second" despite the interval having been cleared.
+  await handle.stop();
   const second = await insertCommandWithExpiry(pairingId);
   await new Promise(resolve => setTimeout(resolve, 300));
   expect(await stateOf(second)).toBe('PENDING');
