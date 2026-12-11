@@ -115,6 +115,80 @@ test('GET /pairings/me returns the active pairing for both sides', async () => {
   expect(controllerMe.body.counterpartDeviceId).toBe(recorder.deviceId);
 });
 
+test('unpair sets the pairing to revoked', async () => {
+  const recorder = await registerDevice('recorder');
+  const controller = await registerDevice('controller');
+  const start = await request(app).post('/api/pairings/start').set('Authorization', `Bearer ${recorder.deviceToken}`);
+  const claim = await request(app)
+    .post('/api/pairings/claim')
+    .set('Authorization', `Bearer ${controller.deviceToken}`)
+    .send({ pairingCode: start.body.pairingCode })
+    .expect(200);
+
+  const res = await request(app)
+    .post('/api/pairings/unpair')
+    .set('Authorization', `Bearer ${recorder.deviceToken}`)
+    .send({ pairingId: claim.body.pairingId });
+
+  expect(res.status).toBe(200);
+  expect(res.body.status).toBe('revoked');
+
+  const row = await query('SELECT status FROM pairings WHERE id = $1', [claim.body.pairingId]);
+  expect(row.rows[0].status).toBe('revoked');
+});
+
+test('a new pairing can be claimed for the same recorder after unpairing', async () => {
+  const recorder = await registerDevice('recorder');
+  const controllerA = await registerDevice('controller');
+  const controllerB = await registerDevice('controller');
+
+  const startA = await request(app).post('/api/pairings/start').set('Authorization', `Bearer ${recorder.deviceToken}`);
+  const claimA = await request(app)
+    .post('/api/pairings/claim')
+    .set('Authorization', `Bearer ${controllerA.deviceToken}`)
+    .send({ pairingCode: startA.body.pairingCode })
+    .expect(200);
+
+  await request(app)
+    .post('/api/pairings/unpair')
+    .set('Authorization', `Bearer ${recorder.deviceToken}`)
+    .send({ pairingId: claimA.body.pairingId })
+    .expect(200);
+
+  const startB = await request(app).post('/api/pairings/start').set('Authorization', `Bearer ${recorder.deviceToken}`);
+  const claimB = await request(app)
+    .post('/api/pairings/claim')
+    .set('Authorization', `Bearer ${controllerB.deviceToken}`)
+    .send({ pairingCode: startB.body.pairingCode });
+
+  expect(claimB.status).toBe(200);
+  expect(claimB.body.status).toBe('active');
+  expect(claimB.body.recorderDeviceId).toBe(recorder.deviceId);
+});
+
+test('a device not party to the pairing cannot unpair it', async () => {
+  const recorder = await registerDevice('recorder');
+  const controller = await registerDevice('controller');
+  const outsider = await registerDevice('controller');
+
+  const start = await request(app).post('/api/pairings/start').set('Authorization', `Bearer ${recorder.deviceToken}`);
+  const claim = await request(app)
+    .post('/api/pairings/claim')
+    .set('Authorization', `Bearer ${controller.deviceToken}`)
+    .send({ pairingCode: start.body.pairingCode })
+    .expect(200);
+
+  const res = await request(app)
+    .post('/api/pairings/unpair')
+    .set('Authorization', `Bearer ${outsider.deviceToken}`)
+    .send({ pairingId: claim.body.pairingId });
+
+  expect(res.status).toBe(403);
+
+  const row = await query('SELECT status FROM pairings WHERE id = $1', [claim.body.pairingId]);
+  expect(row.rows[0].status).toBe('active');
+});
+
 test('an unswept expired pending row never shadows a live pending row sharing the same code', async () => {
   const staleRecorder = await registerDevice('recorder');
   const liveRecorder = await registerDevice('recorder');
