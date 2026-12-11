@@ -1,6 +1,15 @@
 const request = require('supertest');
 const app = require('../src/app');
 const { query, pool } = require('../src/db/pool');
+const commandService = require('../src/services/commandService');
+
+// This suite tests command state-transition logic, not FCM delivery — none
+// of its pairings register an fcm_token. Inject a no-op sender so the real
+// fcmService-backed default (which would otherwise mark every command
+// FAILED for "no fcm_token registered") never runs here; Jest gives each
+// test file its own module registry, so this does not leak into other test
+// files (fcmService.test.js exercises the real default separately).
+commandService.setSendCommand(async () => {});
 
 afterAll(async () => {
   await pool.end();

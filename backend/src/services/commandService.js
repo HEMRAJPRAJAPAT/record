@@ -26,9 +26,14 @@ async function deliverViaFcm(command) {
 
   if (!fcmToken) {
     // No registered push target for this recorder (e.g. it never called
-    // POST /api/devices/fcm-token). There is nothing to send to, so this is
-    // not treated as a delivery failure: the command is left PENDING rather
-    // than forced to FAILED.
+    // POST /api/devices/fcm-token). This is a permanently-undeliverable
+    // condition known synchronously, the same category as a rejected/stale
+    // token — treat it identically: FAILED with a specific reason, so it's
+    // never confused with an EXPIRED command that genuinely never got a
+    // response.
+    await transition(command.id, 'FAILED', {
+      failureReason: 'no fcm_token registered for recorder',
+    });
     return;
   }
 

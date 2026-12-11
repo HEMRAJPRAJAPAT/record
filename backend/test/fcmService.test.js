@@ -62,6 +62,29 @@ async function setupActivePairingWithRecorderFcmToken() {
   };
 }
 
+async function setupActivePairingWithoutRecorderFcmToken() {
+  const recorder = await registerDevice('recorder');
+  const controller = await registerDevice('controller');
+
+  // Deliberately skip POST /api/devices/fcm-token so the recorder has no
+  // fcm_token on file.
+  const start = await request(app)
+    .post('/api/pairings/start')
+    .set('Authorization', `Bearer ${recorder.deviceToken}`);
+  await request(app)
+    .post('/api/pairings/claim')
+    .set('Authorization', `Bearer ${controller.deviceToken}`)
+    .send({ pairingCode: start.body.pairingCode })
+    .expect(200);
+
+  return {
+    recorderDeviceId: recorder.deviceId,
+    recorderToken: recorder.deviceToken,
+    controllerDeviceId: controller.deviceId,
+    controllerToken: controller.deviceToken,
+  };
+}
+
 function waitForSettled() {
   return new Promise((resolve) => setImmediate(resolve));
 }
@@ -93,4 +116,22 @@ test('failed FCM send transitions command to FAILED with a reason', async () => 
   const row = await query('SELECT state, failure_reason FROM commands WHERE id = $1', [res.body.commandId]);
   expect(row.rows[0].state).toBe('FAILED');
   expect(row.rows[0].failure_reason).toContain('registration-token-not-registered');
+});
+
+test('a recorder with no registered fcm_token transitions the command to FAILED with a reason', async () => {
+  const { controllerToken } = await setupActivePairingWithoutRecorderFcmToken();
+  const res = await request(app)
+    .post('/api/commands')
+    .set('Authorization', `Bearer ${controllerToken}`)
+    .send({ type: 'START_RECORDING' });
+
+  await waitForSettled();
+
+  // No fcm_token on file means fcmService.sendCommand (and thus
+  // admin.messaging().send) is never even attempted for this command.
+  expect(mockFirebaseSend).not.toHaveBeenCalled();
+
+  const row = await query('SELECT state, failure_reason FROM commands WHERE id = $1', [res.body.commandId]);
+  expect(row.rows[0].state).toBe('FAILED');
+  expect(row.rows[0].failure_reason).toContain('no fcm_token registered for recorder');
 });
