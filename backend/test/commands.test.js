@@ -1,0 +1,186 @@
+const request = require('supertest');
+const app = require('../src/app');
+const { query, pool } = require('../src/db/pool');
+
+afterAll(async () => {
+  await pool.end();
+});
+
+async function registerDevice(role) {
+  const res = await request(app).post('/api/devices/register').send({ role });
+  return res.body;
+}
+
+async function setupActivePairing() {
+  const recorder = await registerDevice('recorder');
+  const controller = await registerDevice('controller');
+  const start = await request(app)
+    .post('/api/pairings/start')
+    .set('Authorization', `Bearer ${recorder.deviceToken}`);
+  await request(app)
+    .post('/api/pairings/claim')
+    .set('Authorization', `Bearer ${controller.deviceToken}`)
+    .send({ pairingCode: start.body.pairingCode })
+    .expect(200);
+
+  return {
+    recorderDeviceId: recorder.deviceId,
+    recorderToken: recorder.deviceToken,
+    controllerDeviceId: controller.deviceId,
+    controllerToken: controller.deviceToken,
+  };
+}
+
+async function setupActivePairingWithExpiredCommand() {
+  const { recorderDeviceId, recorderToken, controllerDeviceId } = await setupActivePairing();
+  const pairingResult = await query(
+    `SELECT id FROM pairings WHERE recorder_device_id = $1 AND controller_device_id = $2 AND status = 'active'`,
+    [recorderDeviceId, controllerDeviceId]
+  );
+  const pairingId = pairingResult.rows[0].id;
+  const commandResult = await query(
+    `INSERT INTO commands (pairing_id, type, state, expires_at)
+     VALUES ($1, 'START_RECORDING', 'PENDING', now() - interval '1 hour')
+     RETURNING id`,
+    [pairingId]
+  );
+  return { recorderToken, commandId: commandResult.rows[0].id };
+}
+
+test('controller creates a command on an active pairing', async () => {
+  const { controllerToken } = await setupActivePairing();
+  const res = await request(app)
+    .post('/api/commands')
+    .set('Authorization', `Bearer ${controllerToken}`)
+    .send({ type: 'START_RECORDING' });
+  expect(res.status).toBe(201);
+  expect(res.body.state).toBe('PENDING');
+});
+
+test('controller with no active pairing cannot create a command', async () => {
+  const { deviceToken } = await registerDevice('controller');
+  const res = await request(app)
+    .post('/api/commands')
+    .set('Authorization', `Bearer ${deviceToken}`)
+    .send({ type: 'START_RECORDING' });
+  expect(res.status).toBe(403);
+});
+
+test('recorder can transition PENDING -> ACKNOWLEDGED -> EXECUTED', async () => {
+  const { controllerToken, recorderToken } = await setupActivePairing();
+  const created = await request(app)
+    .post('/api/commands')
+    .set('Authorization', `Bearer ${controllerToken}`)
+    .send({ type: 'START_RECORDING' });
+  await request(app)
+    .patch(`/api/commands/${created.body.commandId}`)
+    .set('Authorization', `Bearer ${recorderToken}`)
+    .send({ state: 'ACKNOWLEDGED' })
+    .expect(200);
+  const final = await request(app)
+    .patch(`/api/commands/${created.body.commandId}`)
+    .set('Authorization', `Bearer ${recorderToken}`)
+    .send({ state: 'EXECUTED' })
+    .expect(200);
+  expect(final.body.state).toBe('EXECUTED');
+});
+
+test('repeating the same transition is idempotent, not an error', async () => {
+  const { controllerToken, recorderToken } = await setupActivePairing();
+  const created = await request(app)
+    .post('/api/commands')
+    .set('Authorization', `Bearer ${controllerToken}`)
+    .send({ type: 'START_RECORDING' });
+  await request(app)
+    .patch(`/api/commands/${created.body.commandId}`)
+    .set('Authorization', `Bearer ${recorderToken}`)
+    .send({ state: 'ACKNOWLEDGED' })
+    .expect(200);
+  const repeated = await request(app)
+    .patch(`/api/commands/${created.body.commandId}`)
+    .set('Authorization', `Bearer ${recorderToken}`)
+    .send({ state: 'ACKNOWLEDGED' });
+  expect(repeated.status).toBe(200);
+  const auditCount = await query(
+    `SELECT count(*) FROM audit_log WHERE event = 'command.transitioned' AND metadata->>'commandId' = $1`,
+    [created.body.commandId]
+  );
+  expect(Number(auditCount.rows[0].count)).toBe(1);
+});
+
+test('a PATCH after expiry returns 410', async () => {
+  const { recorderToken, commandId } = await setupActivePairingWithExpiredCommand();
+  const res = await request(app)
+    .patch(`/api/commands/${commandId}`)
+    .set('Authorization', `Bearer ${recorderToken}`)
+    .send({ state: 'ACKNOWLEDGED' });
+  expect(res.status).toBe(410);
+});
+
+test('a recorder not party to the pairing cannot PATCH the command', async () => {
+  const { controllerToken } = await setupActivePairing();
+  const otherRecorder = await registerDevice('recorder');
+  const created = await request(app)
+    .post('/api/commands')
+    .set('Authorization', `Bearer ${controllerToken}`)
+    .send({ type: 'START_RECORDING' });
+  const res = await request(app)
+    .patch(`/api/commands/${created.body.commandId}`)
+    .set('Authorization', `Bearer ${otherRecorder.deviceToken}`)
+    .send({ state: 'ACKNOWLEDGED' });
+  expect(res.status).toBe(403);
+});
+
+test('GET /api/commands/:id returns the command for either paired device', async () => {
+  const { controllerToken, recorderToken } = await setupActivePairing();
+  const created = await request(app)
+    .post('/api/commands')
+    .set('Authorization', `Bearer ${controllerToken}`)
+    .send({ type: 'START_RECORDING' });
+
+  const asController = await request(app)
+    .get(`/api/commands/${created.body.commandId}`)
+    .set('Authorization', `Bearer ${controllerToken}`);
+  expect(asController.status).toBe(200);
+  expect(asController.body.state).toBe('PENDING');
+
+  const asRecorder = await request(app)
+    .get(`/api/commands/${created.body.commandId}`)
+    .set('Authorization', `Bearer ${recorderToken}`);
+  expect(asRecorder.status).toBe(200);
+});
+
+test('GET /api/commands/:id returns 403 for a device not party to the pairing', async () => {
+  const { controllerToken } = await setupActivePairing();
+  const outsider = await registerDevice('recorder');
+  const created = await request(app)
+    .post('/api/commands')
+    .set('Authorization', `Bearer ${controllerToken}`)
+    .send({ type: 'START_RECORDING' });
+
+  const res = await request(app)
+    .get(`/api/commands/${created.body.commandId}`)
+    .set('Authorization', `Bearer ${outsider.deviceToken}`);
+  expect(res.status).toBe(403);
+});
+
+test('GET /api/commands/:id returns 404 for an unknown command', async () => {
+  const { controllerToken } = await setupActivePairing();
+  const res = await request(app)
+    .get('/api/commands/00000000-0000-0000-0000-000000000000')
+    .set('Authorization', `Bearer ${controllerToken}`);
+  expect(res.status).toBe(404);
+});
+
+test('creating a command writes a command.created audit row', async () => {
+  const { controllerToken } = await setupActivePairing();
+  const created = await request(app)
+    .post('/api/commands')
+    .set('Authorization', `Bearer ${controllerToken}`)
+    .send({ type: 'START_RECORDING' });
+  const auditCount = await query(
+    `SELECT count(*) FROM audit_log WHERE event = 'command.created' AND metadata->>'commandId' = $1`,
+    [created.body.commandId]
+  );
+  expect(Number(auditCount.rows[0].count)).toBe(1);
+});
