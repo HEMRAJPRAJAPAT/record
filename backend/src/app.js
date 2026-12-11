@@ -8,6 +8,10 @@ const app = express();
 
 app.use(express.json());
 
+app.get('/health', (req, res) => {
+  res.status(200).json({ status: 'ok' });
+});
+
 app.use('/api/devices', devicesRouter);
 app.use('/api/pairings', pairingsRouter);
 app.use('/api/commands', commandsRouter);
