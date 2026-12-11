@@ -172,6 +172,101 @@ test('GET /api/commands/:id returns 404 for an unknown command', async () => {
   expect(res.status).toBe(404);
 });
 
+test('a duplicate PATCH to an already-terminal state after TTL elapsed is a no-op, not 410', async () => {
+  const { controllerToken, recorderToken } = await setupActivePairing();
+  const created = await request(app)
+    .post('/api/commands')
+    .set('Authorization', `Bearer ${controllerToken}`)
+    .send({ type: 'START_RECORDING' });
+  const commandId = created.body.commandId;
+
+  await request(app)
+    .patch(`/api/commands/${commandId}`)
+    .set('Authorization', `Bearer ${recorderToken}`)
+    .send({ state: 'ACKNOWLEDGED' })
+    .expect(200);
+  await request(app)
+    .patch(`/api/commands/${commandId}`)
+    .set('Authorization', `Bearer ${recorderToken}`)
+    .send({ state: 'EXECUTED' })
+    .expect(200);
+
+  const auditCountBefore = await query(
+    `SELECT count(*) FROM audit_log WHERE event = 'command.transitioned' AND metadata->>'commandId' = $1`,
+    [commandId]
+  );
+
+  // Simulate the original TTL having elapsed since creation (TTL is
+  // measured from creation, not completion), as would happen if a
+  // redelivered push or a retried PATCH arrives minutes after a
+  // legitimate, already-successful EXECUTED transition.
+  await query(`UPDATE commands SET expires_at = now() - interval '1 hour' WHERE id = $1`, [commandId]);
+
+  const late = await request(app)
+    .patch(`/api/commands/${commandId}`)
+    .set('Authorization', `Bearer ${recorderToken}`)
+    .send({ state: 'EXECUTED' });
+
+  expect(late.status).toBe(200);
+  expect(late.body.state).toBe('EXECUTED');
+
+  const auditCountAfter = await query(
+    `SELECT count(*) FROM audit_log WHERE event = 'command.transitioned' AND metadata->>'commandId' = $1`,
+    [commandId]
+  );
+  expect(Number(auditCountAfter.rows[0].count)).toBe(Number(auditCountBefore.rows[0].count));
+
+  // Also confirm a late PATCH requesting a *different* terminal state is
+  // likewise a no-op that reports the already-settled terminal state,
+  // rather than being forced to EXPIRED.
+  const lateDifferent = await request(app)
+    .patch(`/api/commands/${commandId}`)
+    .set('Authorization', `Bearer ${recorderToken}`)
+    .send({ state: 'FAILED', failureReason: 'retry-storm' });
+  expect(lateDifferent.status).toBe(200);
+  expect(lateDifferent.body.state).toBe('EXECUTED');
+});
+
+test('two near-simultaneous transition attempts write exactly one audit row', async () => {
+  const { controllerToken, recorderToken } = await setupActivePairing();
+  const created = await request(app)
+    .post('/api/commands')
+    .set('Authorization', `Bearer ${controllerToken}`)
+    .send({ type: 'START_RECORDING' });
+  const commandId = created.body.commandId;
+
+  // Fire two PATCH requests for the same PENDING -> ACKNOWLEDGED transition
+  // concurrently (both reading pre-update state is the race the atomic
+  // compare-and-swap UPDATE is meant to close). A true concurrent-process
+  // race is impractical to force deterministically against a shared pool
+  // here, but issuing both requests via Promise.all exercises the same
+  // interleaving risk at the DB/connection-pool level: whichever request's
+  // UPDATE commits first wins the compare-and-swap, and the loser must
+  // re-read and fall through to the no-op branch rather than writing its
+  // own audit row.
+  const [first, second] = await Promise.all([
+    request(app)
+      .patch(`/api/commands/${commandId}`)
+      .set('Authorization', `Bearer ${recorderToken}`)
+      .send({ state: 'ACKNOWLEDGED' }),
+    request(app)
+      .patch(`/api/commands/${commandId}`)
+      .set('Authorization', `Bearer ${recorderToken}`)
+      .send({ state: 'ACKNOWLEDGED' }),
+  ]);
+
+  expect(first.status).toBe(200);
+  expect(second.status).toBe(200);
+  expect(first.body.state).toBe('ACKNOWLEDGED');
+  expect(second.body.state).toBe('ACKNOWLEDGED');
+
+  const auditCount = await query(
+    `SELECT count(*) FROM audit_log WHERE event = 'command.transitioned' AND metadata->>'commandId' = $1 AND metadata->>'to' = 'ACKNOWLEDGED'`,
+    [commandId]
+  );
+  expect(Number(auditCount.rows[0].count)).toBe(1);
+});
+
 test('creating a command writes a command.created audit row', async () => {
   const { controllerToken } = await setupActivePairing();
   const created = await request(app)

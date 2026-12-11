@@ -60,54 +60,100 @@ async function getCommand(commandId) {
   return result.rows[0] || null;
 }
 
+const TERMINAL_STATES = ['EXECUTED', 'FAILED'];
+const MAX_TRANSITION_ATTEMPTS = 5;
+
 async function transition(commandId, newState, opts = {}) {
   if (!VALID_STATES.includes(newState)) {
     throw new ValidationError(`invalid command state: ${newState}`);
   }
 
-  const result = await query('SELECT * FROM commands WHERE id = $1', [commandId]);
-  if (result.rows.length === 0) {
-    throw new NotFoundError('unknown command');
-  }
-
-  let command = result.rows[0];
-
-  if (command.state === 'EXPIRED') {
-    throw new CommandExpiredError('command already expired');
-  }
-
-  if (new Date(command.expires_at).getTime() <= Date.now()) {
-    const expiredResult = await query(
-      `UPDATE commands SET state = 'EXPIRED', updated_at = now() WHERE id = $1 RETURNING *`,
-      [commandId]
-    );
-    await logAudit('command.transitioned', {
-      commandId,
-      from: command.state,
-      to: 'EXPIRED',
-    });
-    command = expiredResult.rows[0];
-    throw new CommandExpiredError('command expired');
-  }
-
-  if (command.state === newState) {
-    return command;
-  }
-
   const failureReason = opts.failureReason != null ? opts.failureReason : null;
 
-  const updateResult = await query(
-    `UPDATE commands SET state = $1, failure_reason = $2, updated_at = now() WHERE id = $3 RETURNING *`,
-    [newState, failureReason, commandId]
-  );
+  for (let attempt = 0; attempt < MAX_TRANSITION_ATTEMPTS; attempt++) {
+    const command = await getCommand(commandId);
+    if (!command) {
+      throw new NotFoundError('unknown command');
+    }
 
-  await logAudit('command.transitioned', {
-    commandId,
-    from: command.state,
-    to: newState,
-  });
+    // True no-op: repeating the command's current state is never an error
+    // and never writes an audit row, regardless of expiry or terminality.
+    // This must be checked before anything else, including expiry, so a
+    // redelivered/retried PATCH for an already-applied transition can never
+    // be mistaken for a fresh expiry.
+    if (command.state === newState) {
+      return command;
+    }
 
-  return updateResult.rows[0];
+    // Once a command has reached a terminal state (EXECUTED/FAILED), no
+    // further transition is ever applied — including a forced expiry. A
+    // late PATCH (e.g. a redelivered push arriving after TTL, requesting a
+    // *different* state than the terminal one) is treated as a no-op that
+    // simply reports the terminal state, never silently overwriting it.
+    if (TERMINAL_STATES.includes(command.state)) {
+      return command;
+    }
+
+    if (command.state === 'EXPIRED') {
+      throw new CommandExpiredError('command already expired');
+    }
+
+    if (new Date(command.expires_at).getTime() <= Date.now()) {
+      // Compare-and-swap: only the writer that observes the expected prior
+      // state is allowed to commit the EXPIRED transition and its audit
+      // row. A concurrent writer that lost the race retries and re-reads,
+      // picking up whatever the winner committed.
+      const expiredResult = await query(
+        `UPDATE commands SET state = 'EXPIRED', updated_at = now()
+         WHERE id = $1 AND state = $2
+         RETURNING *`,
+        [commandId, command.state]
+      );
+
+      if (expiredResult.rowCount === 1) {
+        await logAudit('command.transitioned', {
+          commandId,
+          from: command.state,
+          to: 'EXPIRED',
+        });
+        throw new CommandExpiredError('command expired');
+      }
+
+      continue; // lost the race; re-read and re-evaluate
+    }
+
+    // Compare-and-swap the real transition too, so two concurrent callers
+    // racing to apply the same (or different) transition can never both
+    // succeed and both write an audit row.
+    const updateResult = await query(
+      `UPDATE commands SET state = $1, failure_reason = $2, updated_at = now()
+       WHERE id = $3 AND state = $4
+       RETURNING *`,
+      [newState, failureReason, commandId, command.state]
+    );
+
+    if (updateResult.rowCount === 1) {
+      await logAudit('command.transitioned', {
+        commandId,
+        from: command.state,
+        to: newState,
+      });
+      return updateResult.rows[0];
+    }
+
+    // Lost the race to a concurrent writer; loop back, re-read the fresh
+    // row, and let the no-op/terminal/expiry checks above decide what to
+    // do with whatever state it landed in.
+  }
+
+  // Exhausted retries under heavy contention: report current state rather
+  // than erroring, since by now the state machine's invariants (no-op,
+  // terminal, expiry) all would have resolved a settled row.
+  const finalCommand = await getCommand(commandId);
+  if (!finalCommand) {
+    throw new NotFoundError('unknown command');
+  }
+  return finalCommand;
 }
 
 module.exports = {
