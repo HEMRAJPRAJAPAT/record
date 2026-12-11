@@ -4,6 +4,7 @@ const request = require('supertest');
 const app = require('../src/app');
 const { query, pool } = require('../src/db/pool');
 const commandService = require('../src/services/commandService');
+const recordingsRouter = require('../src/routes/recordings');
 
 // This suite never exercises FCM delivery; inject a no-op sender exactly as
 // commands.test.js does, so no pairing needs a registered fcm_token.
@@ -141,6 +142,33 @@ test('uploaded file is actually written to disk under data/recordings and is rea
   expect(fs.existsSync(absolute)).toBe(true);
   expect(fs.readFileSync(absolute)).toEqual(Buffer.from('fake-audio'));
 });
+
+test('GET /api/recordings with no active pairing returns 200 and an empty array', async () => {
+  const { deviceToken } = await registerDevice('controller');
+  const res = await request(app).get('/api/recordings').set('Authorization', `Bearer ${deviceToken}`);
+  expect(res.status).toBe(200);
+  expect(res.body).toEqual([]);
+});
+
+test('an upload exceeding the configured size limit is rejected with 413, not a crash', async () => {
+  const { recorderToken, startCommandId } = await setupActivePairingWithStartCommand();
+  const oversized = Buffer.alloc(recordingsRouter.MAX_UPLOAD_BYTES + 1);
+  const res = await request(app)
+    .post('/api/recordings')
+    .set('Authorization', `Bearer ${recorderToken}`)
+    .field('startCommandId', startCommandId)
+    .field('durationSeconds', '12')
+    .field('stopReason', 'command')
+    .attach('file', oversized, 'clip.m4a');
+  expect(res.status).toBe(413);
+
+  // Confirm the server is still alive/responsive after handling the
+  // oversized upload (i.e. this genuinely didn't crash the process).
+  const after = await request(app)
+    .get('/api/recordings')
+    .set('Authorization', `Bearer ${recorderToken}`);
+  expect(after.status).toBe(403); // wrong role for this endpoint, but a real response
+}, 30000);
 
 test('a recorder with no active pairing cannot upload', async () => {
   const { deviceToken } = await registerDevice('recorder');

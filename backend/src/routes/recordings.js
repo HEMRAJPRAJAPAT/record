@@ -8,10 +8,37 @@ const storageService = require('../services/storageService');
 
 const router = express.Router();
 
+// Upper bound on an uploaded recording's size, independent of the claimed
+// `durationSeconds` metadata (which a client could lie about). Derived from
+// MAX_RECORDING_DURATION_SECONDS (2 hours) at a generous compressed voice
+// bitrate: typical mono voice recordings (AAC/Opus) run ~32-64 kbps, so 2
+// hours tops out around 28.8-57.6 MB; 100 MB gives roughly 2x headroom over
+// the 64 kbps case without opening the door to an unbounded in-memory
+// buffer per upload.
+const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+
 // Buffered in memory, then handed to storageService.save — recordings here
 // are short clips (MAX_RECORDING_DURATION_SECONDS caps them at 2 hours of
-// audio), not large enough to justify streaming straight to disk.
-const upload = multer({ storage: multer.memoryStorage() });
+// audio), not large enough to justify streaming straight to disk. `limits.
+// fileSize` bounds how much memory a single upload can consume regardless
+// of what durationSeconds claims.
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_UPLOAD_BYTES } });
+
+// Wraps upload.single('file') so a multer file-too-large error becomes an
+// explicit 413 instead of falling through to a generic 500 (multer's own
+// errors are passed to next(err) by default, which Express's default error
+// handler turns into a 500).
+function uploadSingleFile(req, res, next) {
+  upload.single('file')(req, res, err => {
+    if (err) {
+      if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+        return res.status(413).json({ error: 'file exceeds maximum allowed size' });
+      }
+      return next(err);
+    }
+    next();
+  });
+}
 
 // Injectable hook for relaying `recording.created` to the pairing's
 // controller over WebSocket, mirroring commandService's setBroadcast/
@@ -39,7 +66,7 @@ async function getRecordingById(id) {
   return result.rows[0] || null;
 }
 
-router.post('/', deviceAuthMiddleware('recorder'), upload.single('file'), async (req, res, next) => {
+router.post('/', deviceAuthMiddleware('recorder'), uploadSingleFile, async (req, res, next) => {
   try {
     if (!req.file) {
       return res.status(400).json({ error: 'file is required' });
@@ -107,7 +134,14 @@ router.get('/', deviceAuthMiddleware('controller'), async (req, res, next) => {
   try {
     const pairing = await pairingService.getActivePairingForDevice(req.device.id);
     if (!pairing) {
-      return res.status(403).json({ error: 'no active pairing' });
+      // Unlike POST /api/commands (where an active pairing is a required
+      // precondition for the action of delivering to a recorder), this is a
+      // read of "your own records" — no active pairing and an active
+      // pairing with zero recordings look identical to the client, and
+      // REST convention treats an empty authorized collection as 200 [],
+      // not an error. This also means a controller that later unpairs
+      // doesn't lose the ability to call this endpoint without an error.
+      return res.status(200).json([]);
     }
 
     const result = await query(
@@ -149,3 +183,4 @@ router.get('/:id/file', deviceAuthMiddleware('controller'), async (req, res, nex
 
 module.exports = router;
 module.exports.setBroadcast = setBroadcast;
+module.exports.MAX_UPLOAD_BYTES = MAX_UPLOAD_BYTES;
