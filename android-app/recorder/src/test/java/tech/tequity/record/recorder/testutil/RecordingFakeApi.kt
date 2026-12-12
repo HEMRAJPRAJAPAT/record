@@ -8,6 +8,7 @@ import okhttp3.ResponseBody
 import retrofit2.Response
 import tech.tequity.record.common.network.ApiService
 import tech.tequity.record.common.network.ClaimPairingRequest
+import tech.tequity.record.common.network.CommandCreatedDto
 import tech.tequity.record.common.network.CommandDto
 import tech.tequity.record.common.network.CommandUpdateRequest
 import tech.tequity.record.common.network.CreateCommandRequest
@@ -58,7 +59,7 @@ class RecordingFakeApi : ApiService {
     override suspend fun startPairing(): PairingCodeResponse = unused()
     override suspend fun claimPairing(body: ClaimPairingRequest): PairingInfo = unused()
     override suspend fun getMyPairing(): PairingInfo = unused()
-    override suspend fun createCommand(body: CreateCommandRequest): CommandDto = unused()
+    override suspend fun createCommand(body: CreateCommandRequest): CommandCreatedDto = unused()
     override suspend fun getCommand(id: String): CommandDto = unused()
     override suspend fun uploadRecording(
         file: MultipartBody.Part,

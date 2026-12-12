@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import tech.tequity.record.common.network.ApiService
-import tech.tequity.record.common.network.CommandDto
+import tech.tequity.record.common.network.CommandCreatedDto
 import tech.tequity.record.controller.commands.CommandSender
 import tech.tequity.record.controller.ws.StatusEvent
 import tech.tequity.record.controller.ws.StatusSocketClient
@@ -108,7 +108,7 @@ class DeviceStatusViewModel(
         socket.connect(onEvent = ::handleEvent, onDisconnected = ::handleDisconnected, onConnected = ::handleConnected)
     }
 
-    private fun sendCommand(send: suspend () -> Result<CommandDto>) {
+    private fun sendCommand(send: suspend () -> Result<CommandCreatedDto>) {
         scope.launch {
             send().fold(
                 onSuccess = { command ->

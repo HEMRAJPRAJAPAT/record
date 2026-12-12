@@ -3,7 +3,7 @@ package tech.tequity.record.controller.commands
 import kotlinx.coroutines.CancellationException
 import retrofit2.HttpException
 import tech.tequity.record.common.network.ApiService
-import tech.tequity.record.common.network.CommandDto
+import tech.tequity.record.common.network.CommandCreatedDto
 import tech.tequity.record.common.network.CreateCommandRequest
 
 private const val TYPE_START_RECORDING = "START_RECORDING"
@@ -20,11 +20,11 @@ private const val HTTP_FORBIDDEN = 403
  */
 class CommandSender(private val api: ApiService) {
 
-    suspend fun sendStart(): Result<CommandDto> = send(TYPE_START_RECORDING)
+    suspend fun sendStart(): Result<CommandCreatedDto> = send(TYPE_START_RECORDING)
 
-    suspend fun sendStop(): Result<CommandDto> = send(TYPE_STOP_RECORDING)
+    suspend fun sendStop(): Result<CommandCreatedDto> = send(TYPE_STOP_RECORDING)
 
-    private suspend fun send(type: String): Result<CommandDto> = try {
+    private suspend fun send(type: String): Result<CommandCreatedDto> = try {
         Result.success(api.createCommand(CreateCommandRequest(type)))
     } catch (e: CancellationException) {
         throw e

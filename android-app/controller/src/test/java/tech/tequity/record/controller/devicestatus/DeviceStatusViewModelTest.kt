@@ -17,6 +17,7 @@ import retrofit2.HttpException
 import retrofit2.Response
 import tech.tequity.record.common.network.ApiService
 import tech.tequity.record.common.network.ClaimPairingRequest
+import tech.tequity.record.common.network.CommandCreatedDto
 import tech.tequity.record.common.network.CommandDto
 import tech.tequity.record.common.network.CommandUpdateRequest
 import tech.tequity.record.common.network.CreateCommandRequest
@@ -39,11 +40,11 @@ import tech.tequity.record.controller.ws.StatusSocketClient
  * [createCommand] instead of returning [createCommandResult].
  */
 private class FakeApiService(
-    private val createCommandResult: CommandDto = CommandDto("c-1", "START_RECORDING", "PENDING", "2026-12-11T00:00:00Z", null),
+    private val createCommandResult: CommandCreatedDto = CommandCreatedDto("c-1", "PENDING", "2026-12-11T00:00:00Z"),
     private val createCommandHttpError: Int? = null,
     private val getCommandResult: CommandDto = CommandDto("c-1", "START_RECORDING", "EXECUTED", "2026-12-11T00:00:00Z", null),
     /** If non-empty, successive [createCommand] calls return these in order (overriding [createCommandResult]). */
-    createCommandResults: List<CommandDto> = emptyList(),
+    createCommandResults: List<CommandCreatedDto> = emptyList(),
     /** Per-id [getCommand] results; ids not present fall back to [getCommandResult]. */
     private val getCommandResultsById: Map<String, CommandDto> = emptyMap()
 ) : ApiService {
@@ -74,7 +75,7 @@ private class FakeApiService(
     override suspend fun getMyPairing(): PairingInfo =
         throw NotImplementedError("getMyPairing not used in these tests")
 
-    override suspend fun createCommand(body: CreateCommandRequest): CommandDto {
+    override suspend fun createCommand(body: CreateCommandRequest): CommandCreatedDto {
         createCommandHttpError?.let { code ->
             throw HttpException(Response.error<Any>(code, ResponseBody.create(null, "")))
         }
@@ -161,7 +162,7 @@ class DeviceStatusViewModelTest {
 
     @Test
     fun `sendStart success returns a PENDING command`() = runTest {
-        val fakeApi = FakeApiService(createCommandResult = CommandDto("c-1", "START_RECORDING", "PENDING", "2026-12-11T00:00:00Z", null))
+        val fakeApi = FakeApiService(createCommandResult = CommandCreatedDto("c-1", "PENDING", "2026-12-11T00:00:00Z"))
         val sender = CommandSender(fakeApi)
         val result = sender.sendStart()
         assertTrue(result.isSuccess)
@@ -246,7 +247,10 @@ class DeviceStatusViewModelTest {
     fun `polling follows the newest command, never reporting an older command's state`() = runTest {
         val fakeSocket = FakeStatusSocketClient()
         val fakeApi = FakeApiService(
-            createCommandResults = listOf(cmd("start-1", "START_RECORDING", "PENDING"), cmd("stop-1", "STOP_RECORDING", "PENDING")),
+            createCommandResults = listOf(
+                CommandCreatedDto("start-1", "PENDING", "2026-12-11T00:00:00Z"),
+                CommandCreatedDto("stop-1", "PENDING", "2026-12-11T00:00:00Z")
+            ),
             getCommandResultsById = mapOf(
                 "start-1" to cmd("start-1", "START_RECORDING", "EXECUTED"),
                 "stop-1" to cmd("stop-1", "STOP_RECORDING", "DELIVERED")

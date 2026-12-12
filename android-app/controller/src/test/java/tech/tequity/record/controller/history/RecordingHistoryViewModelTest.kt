@@ -11,6 +11,7 @@ import org.junit.Test
 import retrofit2.Response
 import tech.tequity.record.common.network.ApiService
 import tech.tequity.record.common.network.ClaimPairingRequest
+import tech.tequity.record.common.network.CommandCreatedDto
 import tech.tequity.record.common.network.CommandDto
 import tech.tequity.record.common.network.CommandUpdateRequest
 import tech.tequity.record.common.network.CreateCommandRequest
@@ -52,7 +53,7 @@ private class FakeApiService(
     override suspend fun getMyPairing(): PairingInfo =
         throw NotImplementedError("getMyPairing not used in these tests")
 
-    override suspend fun createCommand(body: CreateCommandRequest): CommandDto =
+    override suspend fun createCommand(body: CreateCommandRequest): CommandCreatedDto =
         throw NotImplementedError("createCommand not used in these tests")
 
     override suspend fun updateCommand(id: String, body: CommandUpdateRequest): CommandDto =

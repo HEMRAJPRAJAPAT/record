@@ -33,7 +33,7 @@ interface ApiService {
     suspend fun getMyPairing(): PairingInfo
 
     @POST("/api/commands")
-    suspend fun createCommand(@Body body: CreateCommandRequest): CommandDto
+    suspend fun createCommand(@Body body: CreateCommandRequest): CommandCreatedDto
 
     @PATCH("/api/commands/{id}")
     suspend fun updateCommand(@Path("id") id: String, @Body body: CommandUpdateRequest): CommandDto
