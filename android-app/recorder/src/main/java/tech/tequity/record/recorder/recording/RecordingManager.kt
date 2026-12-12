@@ -17,6 +17,12 @@ import kotlinx.coroutines.launch
  */
 const val MAX_RECORDING_DURATION_MS = 7_200_000L // 2 hours
 
+/**
+ * [MAX_RECORDING_DURATION_MS] in whole seconds; matches the backend's
+ * `MAX_RECORDING_DURATION_SECONDS` upload validation cap exactly.
+ */
+const val MAX_RECORDING_DURATION_SECONDS = MAX_RECORDING_DURATION_MS / 1000
+
 /** Default interval at which the background driver re-checks the duration cap. */
 const val DEFAULT_AUTO_STOP_POLL_INTERVAL_MS = 30_000L
 
@@ -58,6 +64,13 @@ class RecordingManager(
     private val clock: () -> Long,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     private val autoStopPollIntervalMs: Long = DEFAULT_AUTO_STOP_POLL_INTERVAL_MS,
+    /**
+     * Notified with `true` when a recording starts and `false` when it ends (for any reason),
+     * e.g. so the remote-control notification can say whether audio is being recorded right
+     * now. Called while holding the internal lock, so it must be quick and must never call back
+     * into this RecordingManager.
+     */
+    private val onRecordingStateChanged: (Boolean) -> Unit = {},
     private val onAutoStop: (RecordingResult) -> Unit
 ) {
     private val lock = Any()
@@ -81,12 +94,19 @@ class RecordingManager(
         check(!isRecording) { "start() called while already recording" }
 
         val newRecorder = recorderFactory()
-        newRecorder.setAudioSource(MediaRecorder.AudioSource.MIC)
-        newRecorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-        newRecorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-        newRecorder.setOutputFile(outputFile.absolutePath)
-        newRecorder.prepare()
-        newRecorder.start()
+        try {
+            newRecorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+            newRecorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            newRecorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            newRecorder.setOutputFile(outputFile.absolutePath)
+            newRecorder.prepare()
+            newRecorder.start()
+        } catch (e: Exception) {
+            // Never leak a half-built MediaRecorder (it holds native resources and, once
+            // prepared, the microphone): release it before propagating the failure.
+            runCatching { newRecorder.release() }
+            throw e
+        }
 
         synchronized(lock) {
             recorder = newRecorder
@@ -103,6 +123,7 @@ class RecordingManager(
                     if (!isRecording) break
                 }
             }
+            onRecordingStateChanged(true)
         }
     }
 
@@ -142,15 +163,19 @@ class RecordingManager(
         autoStopPollJob?.cancel()
         autoStopPollJob = null
 
-        currentRecorder.stop()
-        currentRecorder.release()
-
         val durationMs = clock() - startedAt
-        val result = RecordingResult(currentFile, durationMs, reason)
+        try {
+            // MediaRecorder.stop() throws a RuntimeException if no valid audio was captured;
+            // the recording is over either way, so always release and clear state, then let
+            // the exception propagate to the caller (CommandExecutor reports it as FAILED).
+            currentRecorder.stop()
+        } finally {
+            runCatching { currentRecorder.release() }
+            recorder = null
+            outputFile = null
+            onRecordingStateChanged(false)
+        }
 
-        recorder = null
-        outputFile = null
-
-        return result
+        return RecordingResult(currentFile, durationMs, reason)
     }
 }

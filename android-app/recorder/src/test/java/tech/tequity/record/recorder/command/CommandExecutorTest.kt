@@ -106,7 +106,7 @@ class CommandExecutorTest {
     fun `executor reports FAILED with a storage-related reason when start throws`() = runTest {
         val fakeApi = FakeApiService()
         val failingManager = RecordingManager({ throw IOException("No space left on device") }, { 0L }) {}
-        val executor = CommandExecutor(fakeApi, failingManager, FakeUploader())
+        val executor = CommandExecutor(fakeApi, failingManager, FakeUploader(), isRemoteControlArmed = { true })
         executor.execute("cmd-1", "START_RECORDING")
         assertEquals("FAILED", fakeApi.lastUpdateCommandRequest?.state)
         assertTrue(fakeApi.lastUpdateCommandRequest?.failureReason?.contains("space") == true)
@@ -116,7 +116,7 @@ class CommandExecutorTest {
     fun `executor reports FAILED with a permission-related reason when RECORD_AUDIO was revoked`() = runTest {
         val fakeApi = FakeApiService()
         val permissionDeniedManager = RecordingManager({ throw SecurityException("RECORD_AUDIO permission denied") }, { 0L }) {}
-        val executor = CommandExecutor(fakeApi, permissionDeniedManager, FakeUploader())
+        val executor = CommandExecutor(fakeApi, permissionDeniedManager, FakeUploader(), isRemoteControlArmed = { true })
         executor.execute("cmd-3", "START_RECORDING")
         assertEquals("FAILED", fakeApi.lastUpdateCommandRequest?.state)
         assertTrue(fakeApi.lastUpdateCommandRequest?.failureReason?.contains("permission", ignoreCase = true) == true)
@@ -125,7 +125,7 @@ class CommandExecutorTest {
     @Test
     fun `executor reports FAILED for an unknown command type`() = runTest {
         val fakeApi = FakeApiService()
-        val executor = CommandExecutor(fakeApi, fakeRecordingManager(), FakeUploader())
+        val executor = CommandExecutor(fakeApi, fakeRecordingManager(), FakeUploader(), isRemoteControlArmed = { true })
         executor.execute("cmd-2", "BOGUS_TYPE")
         assertEquals("FAILED", fakeApi.lastUpdateCommandRequest?.state)
         assertTrue(fakeApi.lastUpdateCommandRequest?.failureReason?.contains("unknown command type", ignoreCase = true) == true)
@@ -142,7 +142,7 @@ class CommandExecutorTest {
             }
         }
         val manager = RecordingManager({ MediaRecorder() }, { 0L }) {}
-        val executor = CommandExecutor(trackingApi, manager, FakeUploader(), outputFileFactory = { File.createTempFile("cmd_exec_test_", ".m4a").apply { deleteOnExit() } })
+        val executor = CommandExecutor(trackingApi, manager, FakeUploader(), outputFileFactory = { File.createTempFile("cmd_exec_test_", ".m4a").apply { deleteOnExit() } }, isRemoteControlArmed = { true })
         executor.execute("cmd-4", "START_RECORDING")
         assertEquals(listOf("ACKNOWLEDGED", "EXECUTED"), recordedStates)
     }
@@ -152,7 +152,7 @@ class CommandExecutorTest {
         val fakeApi = FakeApiService()
         val manager = RecordingManager({ MediaRecorder() }, { 0L }) {}
         val uploader = FakeUploader()
-        val executor = CommandExecutor(fakeApi, manager, uploader, outputFileFactory = { File.createTempFile("cmd_exec_test_", ".m4a").apply { deleteOnExit() } })
+        val executor = CommandExecutor(fakeApi, manager, uploader, outputFileFactory = { File.createTempFile("cmd_exec_test_", ".m4a").apply { deleteOnExit() } }, isRemoteControlArmed = { true })
         executor.execute("cmd-start", "START_RECORDING")
         executor.execute("cmd-stop", "STOP_RECORDING")
 
@@ -166,7 +166,7 @@ class CommandExecutorTest {
         val fakeApi = FakeApiService()
         val manager = RecordingManager({ MediaRecorder() }, { 0L }) {}
         val uploader = FakeUploader()
-        val executor = CommandExecutor(fakeApi, manager, uploader, outputFileFactory = { File.createTempFile("cmd_exec_test_", ".m4a").apply { deleteOnExit() } })
+        val executor = CommandExecutor(fakeApi, manager, uploader, outputFileFactory = { File.createTempFile("cmd_exec_test_", ".m4a").apply { deleteOnExit() } }, isRemoteControlArmed = { true })
         executor.execute("cmd-start", "START_RECORDING")
 
         val autoStopResult = RecordingResult(File.createTempFile("auto_stop_test_", ".m4a").apply { deleteOnExit() }, MAX_RECORDING_DURATION_MS, "duration limit reached")
@@ -181,7 +181,7 @@ class CommandExecutorTest {
     fun `handleAutoStop is a no-op when no recording is tracked`() = runTest {
         val fakeApi = FakeApiService()
         val uploader = FakeUploader()
-        val executor = CommandExecutor(fakeApi, fakeRecordingManager(), uploader)
+        val executor = CommandExecutor(fakeApi, fakeRecordingManager(), uploader, isRemoteControlArmed = { true })
 
         executor.handleAutoStop(RecordingResult(File.createTempFile("auto_stop_test_", ".m4a").apply { deleteOnExit() }, 0L, "duration limit reached"))
 

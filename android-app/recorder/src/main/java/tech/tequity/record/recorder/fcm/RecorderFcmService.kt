@@ -1,42 +1,54 @@
 package tech.tequity.record.recorder.fcm
 
+import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
-import tech.tequity.record.recorder.command.CommandDeduplicator
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.suspendCancellableCoroutine
 import tech.tequity.record.recorder.command.CommandExecutorHolder
+import tech.tequity.record.recorder.pairing.AndroidTokenStore
 
 /**
- * Receives remote commands (START_RECORDING / STOP_RECORDING) pushed from the
- * backend via FCM data messages, deduplicates redelivered pushes (FCM only
- * guarantees at-least-once delivery), and dispatches new ones to the real
- * `CommandExecutor` obtained from [CommandExecutorHolder] (this service is manifest-registered,
- * so it has no constructor injection available).
+ * Receives remote commands (START_RECORDING / STOP_RECORDING) pushed from the backend via FCM
+ * data messages and hands them to the process-wide [tech.tequity.record.recorder.command.CommandRuntime]
+ * from [CommandExecutorHolder].
+ *
+ * This service deliberately owns no coroutine scope and no deduplication state: FCM destroys the
+ * service shortly after [onMessageReceived] returns, which would cancel any per-instance scope
+ * mid-command, and a redelivered push usually lands on a fresh instance, which would defeat any
+ * per-instance dedup set. Both live in the runtime instead, for the life of the process.
  */
 class RecorderFcmService : FirebaseMessagingService() {
-
-    private val deduplicator = CommandDeduplicator()
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onMessageReceived(message: RemoteMessage) {
         val commandId = message.data["commandId"] ?: return
         val type = message.data["type"] ?: return
-
-        if (deduplicator.isDuplicate(commandId)) {
-            return
-        }
-
-        serviceScope.launch {
-            CommandExecutorHolder.get(applicationContext).execute(commandId, type)
-        }
+        CommandExecutorHolder.get(applicationContext).dispatch(commandId, type)
     }
 
-    override fun onDestroy() {
-        serviceScope.cancel()
-        super.onDestroy()
+    /**
+     * FCM rotated this device's push token. Re-register it with the backend — but only once the
+     * device itself is registered (has a device token to authenticate the call with); before
+     * that, registration will send the current token itself (see `PairingViewModel.register`).
+     */
+    override fun onNewToken(token: String) {
+        if (AndroidTokenStore(applicationContext).get() == null) return
+        CommandExecutorHolder.get(applicationContext).syncFcmToken(token)
+    }
+}
+
+/** Fetches this app instance's current FCM registration token. */
+suspend fun currentFcmToken(): String = suspendCancellableCoroutine { continuation ->
+    FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
+        // Task.getResult() throws on a failed task, so only read it once success is known.
+        val token = if (task.isSuccessful) task.result else null
+        if (token != null) {
+            continuation.resume(token)
+        } else {
+            continuation.resumeWithException(
+                task.exception ?: IllegalStateException("FCM token unavailable")
+            )
+        }
     }
 }

@@ -1,7 +1,9 @@
 package tech.tequity.record.recorder.command
 
+import android.util.Log
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import tech.tequity.record.common.network.ApiService
 import tech.tequity.record.common.network.CommandUpdateRequest
 import tech.tequity.record.recorder.recording.RecordingManager
@@ -15,82 +17,186 @@ private const val STATE_FAILED = "FAILED"
 private const val TYPE_START_RECORDING = "START_RECORDING"
 private const val TYPE_STOP_RECORDING = "STOP_RECORDING"
 
+private const val TAG = "CommandExecutor"
+
+internal const val REASON_REMOTE_CONTROL_NOT_ENABLED = "remote control not enabled"
+internal const val REASON_NOT_RECORDING = "not recording"
+internal const val REASON_ALREADY_RECORDING = "already recording"
+internal const val REASON_UPLOAD_FAILED = "recording upload failed after all retries"
+
 /**
  * Executes a decoded FCM command (commandId + type), reporting progress and the outcome back to
  * the backend via [ApiService.updateCommand]:
- * - `START_RECORDING`: ACKNOWLEDGED -> [recordingManager] starts -> EXECUTED on success, or
- *   FAILED (with a reason describing whether it was a storage or a permission problem) if
- *   starting throws.
- * - `STOP_RECORDING`: ACKNOWLEDGED -> [recordingManager] stops -> the result (if any — a
- *   concurrent auto-stop may have already stopped and uploaded it first, in which case
- *   `recordingManager.stop` returns `null`; see its doc) is handed to [uploader] -> EXECUTED.
+ * - `START_RECORDING`: refused with FAILED ("remote control not enabled") unless
+ *   [isRemoteControlArmed] — i.e. the remote-control foreground service is running and its
+ *   mandatory notification is visible. Otherwise ACKNOWLEDGED -> [recordingManager] starts ->
+ *   EXECUTED on success, or FAILED (with a reason describing the failure) if starting throws.
+ * - `STOP_RECORDING`: ACKNOWLEDGED -> [recordingManager] stops -> the result is handed to
+ *   [uploader] -> EXECUTED if the upload succeeded, FAILED if it ultimately failed. FAILED
+ *   ("not recording") if there was nothing to stop.
  * - Anything else: FAILED, reporting an unknown command type.
  *
+ * Every entry point ([execute], [handleAutoStop], [handleDisarm]) is an exception boundary: any
+ * [Exception] (other than [CancellationException], which is always rethrown so structured
+ * concurrency keeps working) is reported as FAILED (best effort) and logged instead of being
+ * allowed to propagate and crash the recorder process.
+ *
+ * Not thread-safe on its own: [activeStartCommandId] is plain mutable state. Production callers
+ * must serialize calls — [CommandRuntime] does so with a single `Mutex` around every entry point.
+ *
  * [outputFileFactory] is an injected seam for where recordings are written; it defaults to a
- * plain JVM temp file, which is enough for unit tests, but production wiring should supply a
- * factory bound to a real Android cache directory (see the class doc for why this exists as an
- * optional 4th constructor parameter rather than a required one — this keeps the 3-arg
- * constructor from the plan's brief, and the `CommandExecutorTest`s that call it, unchanged).
+ * plain JVM temp file, which is enough for unit tests, but production wiring supplies a factory
+ * bound to the real Android cache directory (see `CommandExecutorHolder`).
  */
 class CommandExecutor(
     private val api: ApiService,
     private val recordingManager: RecordingManager,
     private val uploader: RecordingUploader,
-    private val outputFileFactory: () -> File = { File.createTempFile("recording_", ".m4a") }
+    private val outputFileFactory: () -> File = { File.createTempFile("recording_", ".m4a") },
+    private val isRemoteControlArmed: () -> Boolean
 ) {
+    // Guarded by CommandRuntime's mutex (see class doc).
     private var activeStartCommandId: String? = null
 
     suspend fun execute(commandId: String, type: String) {
-        when (type) {
-            TYPE_START_RECORDING -> executeStart(commandId)
-            TYPE_STOP_RECORDING -> executeStop(commandId)
-            else -> reportFailed(commandId, "unknown command type: $type")
+        try {
+            when (type) {
+                TYPE_START_RECORDING -> executeStart(commandId)
+                TYPE_STOP_RECORDING -> executeStop(commandId)
+                else -> reportFailed(commandId, "unknown command type: $type")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Command $commandId ($type) failed", e)
+            reportFailedBestEffort(commandId, "error executing $type: ${describe(e)}")
         }
     }
 
     private suspend fun executeStart(commandId: String) {
+        // Consent gate: never start the microphone unless the user has remote control enabled
+        // and the mandatory notification is actually visible.
+        if (!isRemoteControlArmed()) {
+            reportFailed(commandId, REASON_REMOTE_CONTROL_NOT_ENABLED)
+            return
+        }
         reportAcknowledged(commandId)
-        try {
-            recordingManager.start(outputFileFactory())
-            activeStartCommandId = commandId
-            reportExecuted(commandId)
+        if (recordingManager.isRecording) {
+            reportFailed(commandId, REASON_ALREADY_RECORDING)
+            return
+        }
+        val outputFile = try {
+            outputFileFactory()
         } catch (e: IOException) {
             reportFailed(commandId, "storage error starting recording: ${e.message}")
-        } catch (e: SecurityException) {
-            reportFailed(commandId, "permission error starting recording: ${e.message}")
+            return
         }
+        try {
+            recordingManager.start(outputFile)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            outputFile.delete()
+            val reason = when (e) {
+                is IOException -> "storage error starting recording: ${e.message}"
+                is SecurityException -> "permission error starting recording: ${e.message}"
+                else -> "error starting recording: ${describe(e)}"
+            }
+            reportFailed(commandId, reason)
+            return
+        }
+        activeStartCommandId = commandId
+        reportExecuted(commandId)
     }
 
     private suspend fun executeStop(commandId: String) {
         reportAcknowledged(commandId)
-        val result = recordingManager.stop("command")
-        // result is null only if a concurrent auto-stop already won the race and stopped (and
-        // will itself upload via handleAutoStop) — in that case there's nothing left to upload
-        // here, but the STOP_RECORDING command itself still completed successfully (the
-        // recording is, either way, now stopped), so it's still reported EXECUTED below.
-        if (result != null) {
-            uploader.upload(result, activeStartCommandId.orEmpty(), commandId)
+        val result = try {
+            recordingManager.stop("command")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // RecordingManager clears its state even when MediaRecorder.stop() throws, so the
+            // recording is over either way; there's just no usable file to upload.
+            activeStartCommandId = null
+            reportFailed(commandId, "error stopping recording: ${describe(e)}")
+            return
         }
+        if (result == null) {
+            // Nothing was recording — or a concurrent auto-stop already won the race and will
+            // upload/report via handleAutoStop. activeStartCommandId is deliberately left alone
+            // in that case so the queued handleAutoStop can still attribute the upload.
+            reportFailed(commandId, REASON_NOT_RECORDING)
+            return
+        }
+        val startCommandId = activeStartCommandId.orEmpty()
         activeStartCommandId = null
-        reportExecuted(commandId)
+        if (uploadAndCleanUp(result, startCommandId, commandId)) {
+            reportExecuted(commandId)
+        } else {
+            reportFailed(commandId, REASON_UPLOAD_FAILED)
+        }
     }
 
     /**
-     * Invoked when [recordingManager] auto-stops a recording because [MAX_RECORDING_DURATION_MS]
-     * was reached with no `STOP_RECORDING` command received. Mirrors [executeStop]: hands the
-     * result to [uploader] and reports EXECUTED on the command that originally started the
-     * recording. A no-op if no recording is currently tracked (nothing to report against).
-     *
-     * This is not itself exercised by the plan's brief tests for `CommandExecutor` (auto-stop is
-     * owned by `RecordingManager.checkAutoStop`); it exists so that production wiring of
-     * `RecordingManager`'s `onAutoStop` callback (see `CommandExecutorHolder`) has a correct,
-     * symmetrical place to report the auto-stopped recording back to the backend.
+     * Invoked when [recordingManager] auto-stops a recording because the duration cap was
+     * reached with no `STOP_RECORDING` command received. Uploads the result and reports the
+     * outcome on the command that originally started the recording. A no-op if no recording is
+     * currently tracked (nothing to report against).
      */
     suspend fun handleAutoStop(result: RecordingResult) {
+        finishUntrackedStop(result, "auto-stop")
+    }
+
+    /**
+     * Invoked when remote control is disarmed (the foreground service was stopped, or its
+     * notification stopped being visible). [alreadyStopped] is the result of stopping the
+     * recording synchronously at disarm time (null if nothing was recording then). If nothing
+     * had been stopped yet, this also stops any recording a START that was in flight at disarm
+     * time managed to begin before this ran (callers serialize this behind that START).
+     */
+    suspend fun handleDisarm(alreadyStopped: RecordingResult?, reason: String) {
+        try {
+            val result = alreadyStopped ?: recordingManager.stop(reason) ?: return
+            finishUntrackedStop(result, "disarm")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to stop recording on disarm", e)
+        }
+    }
+
+    private suspend fun finishUntrackedStop(result: RecordingResult, label: String) {
         val startCommandId = activeStartCommandId ?: return
-        uploader.upload(result, startCommandId, null)
         activeStartCommandId = null
-        reportExecuted(startCommandId)
+        try {
+            if (uploadAndCleanUp(result, startCommandId, null)) {
+                reportExecuted(startCommandId)
+            } else {
+                // Note: the backend treats EXECUTED as terminal, so this is informational only
+                // when the START was already reported EXECUTED; the failure is still logged.
+                Log.w(TAG, "Upload after $label failed for start command $startCommandId")
+                reportFailed(startCommandId, REASON_UPLOAD_FAILED)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Handling $label for $startCommandId failed", e)
+            reportFailedBestEffort(startCommandId, "error after $label: ${describe(e)}")
+        }
+    }
+
+    /** Uploads [result]; deletes the local file only once the upload is confirmed. */
+    private suspend fun uploadAndCleanUp(
+        result: RecordingResult,
+        startCommandId: String,
+        stopCommandId: String?
+    ): Boolean {
+        val uploaded = uploader.upload(result, startCommandId, stopCommandId)
+        if (uploaded && !result.file.delete()) {
+            Log.w(TAG, "Uploaded recording but could not delete ${result.file}")
+        }
+        return uploaded
     }
 
     private suspend fun reportAcknowledged(commandId: String) {
@@ -104,4 +210,16 @@ class CommandExecutor(
     private suspend fun reportFailed(commandId: String, reason: String) {
         api.updateCommand(commandId, CommandUpdateRequest(state = STATE_FAILED, failureReason = reason))
     }
+
+    private suspend fun reportFailedBestEffort(commandId: String, reason: String) {
+        try {
+            reportFailed(commandId, reason)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not report FAILED for $commandId", e)
+        }
+    }
+
+    private fun describe(e: Throwable): String = "${e.javaClass.simpleName}: ${e.message}"
 }

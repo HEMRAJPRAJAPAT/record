@@ -12,17 +12,22 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import tech.tequity.record.common.network.ApiClient
+import tech.tequity.record.recorder.fcm.currentFcmToken
 import tech.tequity.record.recorder.onboarding.OnboardingActivity
 import tech.tequity.record.recorder.pairing.AndroidTokenStore
 import tech.tequity.record.recorder.pairing.PairingUiState
 import tech.tequity.record.recorder.pairing.PairingViewModel
 import tech.tequity.record.recorder.service.RemoteControlForegroundService
+import tech.tequity.record.recorder.service.RemoteControlNotificationGate
 
 /**
  * Entry point screen for the recorder device: lets the user register the device and pair it
@@ -42,15 +47,17 @@ class MainActivity : ComponentActivity() {
     private lateinit var startPairingButton: Button
     private lateinit var remoteControlToggleButton: Button
     private lateinit var remoteControlStatusText: TextView
+    private lateinit var notificationSettingsButton: Button
 
     // Requests RECORD_AUDIO (required on all supported API levels) together with
     // POST_NOTIFICATIONS on API 33+ (required there for ANY notification, including a
     // foreground-service one, to actually display) — both are asked for up front, before the
     // service is started, since without POST_NOTIFICATIONS the mandatory "remote control enabled"
-    // notification could otherwise silently fail to show.
+    // notification could otherwise silently fail to show. The service is only started if the
+    // notification will actually be visible (see canArmRemoteControl).
     private val requestRemoteControlPermissions =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
-            if (hasRecordAudioPermission()) {
+            if (canArmRemoteControl()) {
                 RemoteControlForegroundService.start(this)
             }
             renderRemoteControlToggle()
@@ -67,15 +74,27 @@ class MainActivity : ComponentActivity() {
             OnboardingActivity.start(this)
         }
 
-        val tokenStore = AndroidTokenStore(applicationContext)
-        val api = ApiClient.create(BuildConfig.BACKEND_BASE_URL) { tokenStore.get() }
-        viewModel = PairingViewModel(api, tokenStore)
+        // Retained across configuration changes by the ViewModelStore, so rotation doesn't
+        // reset the pairing flow.
+        viewModel = ViewModelProvider(
+            this,
+            viewModelFactory {
+                initializer {
+                    val tokenStore = AndroidTokenStore(applicationContext)
+                    val api = ApiClient.create(BuildConfig.BACKEND_BASE_URL) { tokenStore.get() }
+                    PairingViewModel(api, tokenStore, fcmTokenProvider = { currentFcmToken() })
+                }
+            }
+        )[PairingViewModel::class.java]
 
         setContentView(buildLayout())
 
         registerButton.setOnClickListener { viewModel.register() }
         startPairingButton.setOnClickListener { viewModel.startPairing() }
         remoteControlToggleButton.setOnClickListener { onRemoteControlToggleClicked() }
+        notificationSettingsButton.setOnClickListener {
+            startActivity(RemoteControlNotificationGate.appNotificationSettingsIntent(this))
+        }
 
         activityScope.launch {
             viewModel.state.collect { state -> render(state) }
@@ -84,6 +103,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Already registered (stored device token): resolve the real pairing status instead of
+        // sitting in a default state. Only does work once per ViewModel lifetime.
+        viewModel.refreshOnLaunch()
         // Re-check on every resume (rather than caching a value) so the toggle reflects the
         // service's true state even if the OS killed the process while the app was backgrounded.
         renderRemoteControlToggle()
@@ -101,13 +123,25 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        if (hasRecordAudioPermission() && hasPostNotificationsPermission()) {
+        if (canArmRemoteControl()) {
             RemoteControlForegroundService.start(this)
             renderRemoteControlToggle()
-        } else {
+        } else if (!hasRecordAudioPermission() || !hasPostNotificationsPermission()) {
             requestRemoteControlPermissions.launch(requiredRuntimePermissions())
+        } else {
+            // Permissions are granted but notifications are switched off for the app or the
+            // "Remote control" channel is blocked: explain, and offer the settings button.
+            renderRemoteControlToggle()
         }
     }
+
+    /**
+     * Remote control may only be armed if the microphone permission is granted AND the
+     * mandatory notification will actually be visible (POST_NOTIFICATIONS on API 33+, app
+     * notifications enabled, "Remote control" channel not blocked).
+     */
+    private fun canArmRemoteControl(): Boolean =
+        hasRecordAudioPermission() && RemoteControlNotificationGate.notificationsVisible(this)
 
     private fun requiredRuntimePermissions(): Array<String> {
         val permissions = mutableListOf(Manifest.permission.RECORD_AUDIO)
@@ -130,16 +164,17 @@ class MainActivity : ComponentActivity() {
 
     private fun renderRemoteControlToggle() {
         val running = RemoteControlForegroundService.isRunning(this)
+        val notificationsVisible = RemoteControlNotificationGate.notificationsVisible(this)
         remoteControlToggleButton.text = getString(
             if (running) R.string.remote_control_toggle_disable else R.string.remote_control_toggle_enable
         )
         remoteControlStatusText.text = when {
-            running && !hasPostNotificationsPermission() ->
-                getString(R.string.remote_control_notifications_permission_warning)
-            !running && (!hasRecordAudioPermission() || !hasPostNotificationsPermission()) ->
+            !running && !hasRecordAudioPermission() ->
                 getString(R.string.remote_control_permission_required)
+            !notificationsVisible -> getString(R.string.remote_control_notifications_hidden)
             else -> ""
         }
+        notificationSettingsButton.visibility = if (notificationsVisible) View.GONE else View.VISIBLE
     }
 
     private fun buildLayout(): View {
@@ -156,6 +191,10 @@ class MainActivity : ComponentActivity() {
             isEnabled = false
         }
         remoteControlStatusText = TextView(this)
+        notificationSettingsButton = Button(this).apply {
+            text = getString(R.string.remote_control_open_notification_settings)
+            visibility = View.GONE
+        }
         remoteControlToggleButton = Button(this).apply {
             text = getString(R.string.remote_control_toggle_enable)
         }
@@ -168,6 +207,7 @@ class MainActivity : ComponentActivity() {
             addView(registerButton)
             addView(startPairingButton)
             addView(remoteControlStatusText)
+            addView(notificationSettingsButton)
             addView(remoteControlToggleButton)
         }
     }
@@ -196,8 +236,10 @@ class MainActivity : ComponentActivity() {
             }
             is PairingUiState.Error -> {
                 statusText.text = getString(R.string.pairing_state_error, state.message)
-                registerButton.isEnabled = true
-                startPairingButton.isEnabled = true
+                // Never offer re-registration to an already-registered device: that would mint
+                // a new device identity and orphan its pairing.
+                registerButton.isEnabled = !viewModel.isRegistered
+                startPairingButton.isEnabled = viewModel.isRegistered
             }
         }
     }
