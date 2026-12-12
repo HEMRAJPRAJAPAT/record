@@ -18,6 +18,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import tech.tequity.record.common.network.ApiClient
+import tech.tequity.record.recorder.onboarding.OnboardingActivity
 import tech.tequity.record.recorder.pairing.AndroidTokenStore
 import tech.tequity.record.recorder.pairing.PairingUiState
 import tech.tequity.record.recorder.pairing.PairingViewModel
@@ -60,6 +61,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // First-run only: walk the user through permission grant -> enable remote control ->
+        // battery optimization exemption before they ever see the day-to-day pairing screen
+        // below. This is a one-time wizard (OnboardingActivity), separate from and unrelated to
+        // this activity's own ongoing permission/remote-control handling further down.
+        if (!OnboardingActivity.isOnboardingComplete(this)) {
+            OnboardingActivity.start(this)
+        }
 
         val tokenStore = AndroidTokenStore(applicationContext)
         val api = ApiClient.create(BACKEND_BASE_URL) { tokenStore.get() }

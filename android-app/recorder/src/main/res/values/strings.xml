@@ -14,4 +14,20 @@
     <string name="remote_control_toggle_disable">Disable remote control</string>
     <string name="remote_control_permission_required">Microphone and notification permissions are required to enable remote control.</string>
     <string name="remote_control_notifications_permission_warning">Notification permission is denied; the required "remote control enabled" notification may not be visible.</string>
+
+    <string name="onboarding_title">Set up remote recording</string>
+    <string name="onboarding_step_permissions_title">Step 1: Grant permissions</string>
+    <string name="onboarding_step_permissions_description">This app needs microphone access to record audio, and (on newer Android versions) notification access to show the required "remote control enabled" notification whenever recording is active.</string>
+    <string name="onboarding_grant_permissions">Grant permissions</string>
+    <string name="onboarding_permissions_granted">Permissions granted.</string>
+    <string name="onboarding_permissions_denied">Permissions were not granted. You can continue, but remote control will not work until they are.</string>
+    <string name="onboarding_step_remote_control_title">Step 2: Enable remote control</string>
+    <string name="onboarding_step_remote_control_description">Turning this on starts the background service that lets a paired controller device start and stop recordings on this device.</string>
+    <string name="onboarding_enable_remote_control">Enable remote control</string>
+    <string name="onboarding_remote_control_enabled">Remote control enabled.</string>
+    <string name="onboarding_step_battery_title">Step 3: Disable battery optimization</string>
+    <string name="onboarding_step_battery_description">Some devices aggressively kill background apps to save battery, which can silently stop remote recording from working. Exempting this app keeps it running reliably. Some manufacturers (Xiaomi, Oppo, Vivo, Samsung, and others) require additional manual steps beyond this dialog — see the in-app guidance if remote control still gets killed after enabling this.</string>
+    <string name="onboarding_disable_battery_optimization">Disable battery optimization</string>
+    <string name="onboarding_battery_optimization_ignored">Battery optimization already disabled for this app.</string>
+    <string name="onboarding_finish">Finish setup</string>
 </resources>
