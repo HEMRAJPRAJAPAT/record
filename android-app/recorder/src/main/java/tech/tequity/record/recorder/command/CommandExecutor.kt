@@ -21,8 +21,9 @@ private const val TYPE_STOP_RECORDING = "STOP_RECORDING"
  * - `START_RECORDING`: ACKNOWLEDGED -> [recordingManager] starts -> EXECUTED on success, or
  *   FAILED (with a reason describing whether it was a storage or a permission problem) if
  *   starting throws.
- * - `STOP_RECORDING`: ACKNOWLEDGED -> [recordingManager] stops -> the result is handed to
- *   [uploader] -> EXECUTED.
+ * - `STOP_RECORDING`: ACKNOWLEDGED -> [recordingManager] stops -> the result (if any — a
+ *   concurrent auto-stop may have already stopped and uploaded it first, in which case
+ *   `recordingManager.stop` returns `null`; see its doc) is handed to [uploader] -> EXECUTED.
  * - Anything else: FAILED, reporting an unknown command type.
  *
  * [outputFileFactory] is an injected seam for where recordings are written; it defaults to a
@@ -63,7 +64,13 @@ class CommandExecutor(
     private suspend fun executeStop(commandId: String) {
         reportAcknowledged(commandId)
         val result = recordingManager.stop("command")
-        uploader.upload(result, activeStartCommandId.orEmpty(), commandId)
+        // result is null only if a concurrent auto-stop already won the race and stopped (and
+        // will itself upload via handleAutoStop) — in that case there's nothing left to upload
+        // here, but the STOP_RECORDING command itself still completed successfully (the
+        // recording is, either way, now stopped), so it's still reported EXECUTED below.
+        if (result != null) {
+            uploader.upload(result, activeStartCommandId.orEmpty(), commandId)
+        }
         activeStartCommandId = null
         reportExecuted(commandId)
     }

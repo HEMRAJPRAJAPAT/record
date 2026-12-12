@@ -51,7 +51,7 @@ class RecordingManagerTest {
         val manager = RecordingManager({ fakeMediaRecorder() }, { 0L }) {}
         manager.start(tempFile())
         val result = manager.stop("command")
-        assertEquals("command", result.stopReason)
+        assertEquals("command", result?.stopReason)
     }
 
     @Test
@@ -108,6 +108,61 @@ class RecordingManagerTest {
 
         assertEquals("duration limit reached", autoStopResult?.stopReason)
         assertFalse(manager.isRecording)
+    }
+
+    /**
+     * Regression test for a race between a manual `stop()` (e.g. a `STOP_RECORDING` command
+     * handled on one thread) and the periodic driver's `checkAutoStop()` (running on another
+     * thread) landing at the same instant, right at the duration-cap boundary. Without the
+     * `synchronized` critical section in `RecordingManager`, both could observe the recording as
+     * still active and both "win" — double-stopping/double-releasing the same `MediaRecorder` and
+     * double-reporting the outcome. Forces real, two-thread contention via a `CyclicBarrier` (no
+     * coroutine virtual time here — this specifically needs genuine concurrent execution) and
+     * repeats it many times to make a race window, if reintroduced, very likely to be hit.
+     *
+     * Asserts the invariant that must hold regardless of which side wins: exactly one of
+     * {manual `stop()` returning non-null, `onAutoStop` firing} happens — never both, never
+     * neither — and the recording always ends up fully stopped.
+     */
+    @Test
+    fun `concurrent manual stop and the auto-stop driver cannot both win the race`() {
+        repeat(30) {
+            val fakeClock = FakeClock(start = 0L)
+            var autoStopFiredCount = 0
+            val manager = RecordingManager(
+                recorderFactory = { fakeMediaRecorder() },
+                clock = fakeClock::now,
+                onAutoStop = { autoStopFiredCount++ }
+            )
+            manager.start(tempFile())
+            fakeClock.advanceBy(MAX_RECORDING_DURATION_MS + 1_000) // cap already exceeded
+
+            val barrier = java.util.concurrent.CyclicBarrier(2)
+            val manualResultRef = java.util.concurrent.atomic.AtomicReference<RecordingResult?>(null)
+
+            val manualStopThread = Thread {
+                barrier.await()
+                manualResultRef.set(manager.stop("command"))
+            }
+            val autoStopThread = Thread {
+                barrier.await()
+                manager.checkAutoStop()
+            }
+
+            manualStopThread.start()
+            autoStopThread.start()
+            manualStopThread.join()
+            autoStopThread.join()
+
+            val manualWon = manualResultRef.get() != null
+            val autoWon = autoStopFiredCount == 1
+            assertTrue(
+                "exactly one of manual stop / auto-stop should win the race, got manualWon=$manualWon autoWon=$autoWon",
+                manualWon != autoWon // boolean xor
+            )
+            assertTrue("autoStopFiredCount should never exceed 1", autoStopFiredCount <= 1)
+            assertFalse(manager.isRecording)
+        }
     }
 
     @Test(expected = IOException::class)

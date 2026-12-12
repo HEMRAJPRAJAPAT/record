@@ -42,6 +42,16 @@ data class RecordingResult(val file: File, val durationMs: Long, val stopReason:
  * brief's 3-arg signature) precisely so this periodic behavior is both real in production and
  * independently testable with a virtual-time `TestScope` (see `RecordingManagerTest`), the same
  * pattern `HeartbeatScheduler` uses elsewhere in this module.
+ *
+ * Because the periodic driver runs on a genuine (potentially multi-threaded) [scope] in
+ * production, a manual [stop] call (e.g. from a `STOP_RECORDING` command handled on another
+ * thread) can race with the driver's own [checkAutoStop] right at the duration-cap boundary.
+ * The "read current state, decide to stop, mutate state" sequence in both [stop] and
+ * [checkAutoStop] is therefore a single atomic critical section (guarded by [lock]): whichever
+ * caller gets there first performs the real [MediaRecorder.stop]/[MediaRecorder.release] and
+ * gets a non-null [RecordingResult]/`onAutoStop` invocation; the loser sees the recording as
+ * already stopped and is a safe no-op (`stop` returns `null` rather than throwing or
+ * double-stopping the recorder).
  */
 class RecordingManager(
     private val recorderFactory: () -> MediaRecorder,
@@ -50,13 +60,15 @@ class RecordingManager(
     private val autoStopPollIntervalMs: Long = DEFAULT_AUTO_STOP_POLL_INTERVAL_MS,
     private val onAutoStop: (RecordingResult) -> Unit
 ) {
+    private val lock = Any()
+
     private var recorder: MediaRecorder? = null
     private var outputFile: File? = null
     private var startedAt: Long = 0L
     private var autoStopPollJob: Job? = null
 
     val isRecording: Boolean
-        get() = recorder != null
+        get() = synchronized(lock) { recorder != null }
 
     /**
      * Starts recording to [outputFile]. Throws [java.io.IOException] if the recorder cannot be
@@ -76,23 +88,56 @@ class RecordingManager(
         newRecorder.prepare()
         newRecorder.start()
 
-        recorder = newRecorder
-        this.outputFile = outputFile
-        startedAt = clock()
-
-        autoStopPollJob = scope.launch {
-            while (isActive) {
-                delay(autoStopPollIntervalMs)
-                checkAutoStop()
-                if (!isRecording) break
+        synchronized(lock) {
+            recorder = newRecorder
+            this.outputFile = outputFile
+            startedAt = clock()
+            // Assigned inside the same critical section as the state above so a concurrent
+            // stop()/checkAutoStop() that runs between this method's state assignment and its
+            // return can never observe a recording with no poll job (or race the job's own
+            // `autoStopPollJob = null` cancellation against this assignment).
+            autoStopPollJob = scope.launch {
+                while (isActive) {
+                    delay(autoStopPollIntervalMs)
+                    checkAutoStop()
+                    if (!isRecording) break
+                }
             }
         }
     }
 
-    /** Stops the current recording and returns the result tagged with [reason]. */
-    fun stop(reason: String): RecordingResult {
-        val currentRecorder = checkNotNull(recorder) { "stop() called while not recording" }
-        val currentFile = checkNotNull(outputFile)
+    /**
+     * Stops the current recording and returns the result tagged with [reason], or `null` if
+     * there was nothing to stop — either nothing was recording, or a concurrent [checkAutoStop]
+     * (see class doc) already won the race and stopped it first. Never throws for that reason;
+     * callers should treat a `null` result as "already handled" rather than an error.
+     */
+    fun stop(reason: String): RecordingResult? = synchronized(lock) { stopLocked(reason) }
+
+    /**
+     * Stops the recording with reason "duration limit reached" and notifies [onAutoStop] if
+     * [MAX_RECORDING_DURATION_MS] has elapsed since [start]. A no-op if not currently recording,
+     * if the cap has not yet been reached, or if a concurrent [stop] already won the race (see
+     * class doc). Called automatically by the periodic driver started in [start]; also safe (and
+     * useful in tests) to call directly.
+     */
+    fun checkAutoStop() {
+        val result = synchronized(lock) {
+            if (recorder == null) return@synchronized null
+            if (clock() - startedAt < MAX_RECORDING_DURATION_MS) return@synchronized null
+            stopLocked("duration limit reached")
+        }
+        // Invoked outside the lock: onAutoStop is caller-supplied and may itself call back into
+        // this RecordingManager (e.g. to start a new recording), which must not deadlock.
+        if (result != null) {
+            onAutoStop(result)
+        }
+    }
+
+    /** Must only be called while holding [lock]. Returns `null` if nothing was recording. */
+    private fun stopLocked(reason: String): RecordingResult? {
+        val currentRecorder = recorder ?: return null
+        val currentFile = outputFile ?: return null
 
         autoStopPollJob?.cancel()
         autoStopPollJob = null
@@ -107,19 +152,5 @@ class RecordingManager(
         outputFile = null
 
         return result
-    }
-
-    /**
-     * Stops the recording with reason "duration limit reached" and notifies [onAutoStop] if
-     * [MAX_RECORDING_DURATION_MS] has elapsed since [start]. A no-op if not currently recording
-     * or if the cap has not yet been reached. Called automatically by the periodic driver
-     * started in [start]; also safe (and useful in tests) to call directly.
-     */
-    fun checkAutoStop() {
-        if (!isRecording) return
-        if (clock() - startedAt < MAX_RECORDING_DURATION_MS) return
-
-        val result = stop("duration limit reached")
-        onAutoStop(result)
     }
 }
