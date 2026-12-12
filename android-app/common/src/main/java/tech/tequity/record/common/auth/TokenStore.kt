@@ -10,13 +10,24 @@ object TokenStore {
     private const val PREFS_FILE_NAME = "tech.tequity.record.common.auth.token_store"
     private const val KEY_TOKEN = "device_token"
 
-    private fun prefs(context: Context): SharedPreferences {
-        val masterKey = MasterKey.Builder(context.applicationContext)
+    // Building the MasterKey and EncryptedSharedPreferences touches the Android Keystore and
+    // decrypts the keyset, which is expensive; the token is read on every API call (auth
+    // interceptor), so build the instance once per process and reuse it.
+    @Volatile
+    private var cachedPrefs: SharedPreferences? = null
+
+    private fun prefs(context: Context): SharedPreferences =
+        cachedPrefs ?: synchronized(this) {
+            cachedPrefs ?: createPrefs(context.applicationContext).also { cachedPrefs = it }
+        }
+
+    private fun createPrefs(appContext: Context): SharedPreferences {
+        val masterKey = MasterKey.Builder(appContext)
             .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
             .build()
 
         return EncryptedSharedPreferences.create(
-            context.applicationContext,
+            appContext,
             PREFS_FILE_NAME,
             masterKey,
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,

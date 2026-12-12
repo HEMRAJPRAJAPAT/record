@@ -29,6 +29,10 @@ android {
         debug {
             // 10.0.2.2 is the standard Android emulator alias for the host machine's localhost;
             // 3000 matches the backend's default PORT (see backend/.env.example).
+            // 10.0.2.2 ONLY works on an emulator: to test on a physical phone, override this
+            // with your host machine's LAN IP (e.g. "http://192.168.1.20:3000") AND add that IP
+            // to src/debug/res/xml/network_security_config.xml, which permits cleartext HTTP
+            // (debug build only) just for the listed dev hosts.
             buildConfigField("String", "BACKEND_BASE_URL", "\"http://10.0.2.2:3000\"")
         }
         release {
