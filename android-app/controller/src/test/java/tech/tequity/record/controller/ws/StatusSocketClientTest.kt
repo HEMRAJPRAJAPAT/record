@@ -46,6 +46,34 @@ class StatusSocketClientTest {
     }
 
     @Test
+    fun `connect sends the token as a query parameter, not a header, on the upgrade request`() {
+        // The real backend's WS server (backend/src/ws/wsServer.js) reads the auth token only
+        // from a `token` query parameter on the upgrade request; it has no header fallback.
+        val server = MockWebServer()
+        val serverListener = CapturingServerListener()
+        server.enqueue(MockResponse().withWebSocketUpgrade(serverListener))
+        server.start()
+
+        val disconnectedLatch = CountDownLatch(1)
+        val client = StatusSocketClient(server.url("/ws").toString()) { "secret-token" }
+        client.connect(onEvent = {}, onDisconnected = { disconnectedLatch.countDown() })
+
+        awaitEvents(serverListener.opened)
+
+        val recordedRequest = server.takeRequest(5, TimeUnit.SECONDS)
+        assertTrue("expected an upgrade request to have been recorded", recordedRequest != null)
+        assertEquals("/ws?token=secret-token", recordedRequest!!.path)
+        assertTrue(
+            "no Authorization header should be sent; the backend only reads the query param",
+            recordedRequest.getHeader("Authorization") == null,
+        )
+
+        client.disconnect()
+        awaitEvents(disconnectedLatch)
+        server.shutdown()
+    }
+
+    @Test
     fun `connect delivers a parsed CommandUpdated event for a command_updated frame`() {
         val server = MockWebServer()
         val serverListener = CapturingServerListener()

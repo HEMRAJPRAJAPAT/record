@@ -1,5 +1,6 @@
 package tech.tequity.record.controller.ws
 
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -29,11 +30,15 @@ class StatusSocketClient(
     private var webSocket: WebSocket? = null
 
     fun connect(onEvent: (StatusEvent) -> Unit, onDisconnected: () -> Unit) {
-        val requestBuilder = Request.Builder().url(baseWsUrl)
-        tokenProvider()?.let { token -> requestBuilder.header("Authorization", "Bearer $token") }
+        // The backend's WS server (backend/src/ws/wsServer.js) reads the auth token only from a
+        // `token` query parameter on the upgrade request, not from an Authorization header.
+        val urlBuilder = baseWsUrl.toHttpUrl().newBuilder()
+        tokenProvider()?.let { token -> urlBuilder.setQueryParameter("token", token) }
+
+        val request = Request.Builder().url(urlBuilder.build()).build()
 
         webSocket = client.newWebSocket(
-            requestBuilder.build(),
+            request,
             object : WebSocketListener() {
                 override fun onMessage(webSocket: WebSocket, text: String) {
                     parseEvent(text)?.let(onEvent)
