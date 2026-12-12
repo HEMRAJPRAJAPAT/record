@@ -28,12 +28,16 @@ import tech.tequity.record.common.network.RegisterRequest
  * [ControllerPairingViewModel]. Every other endpoint is unused by these tests and throws if
  * accidentally invoked. [claimHttpError] synthesizes an [HttpException] with the given status
  * code, to exercise [ControllerPairingViewModel.claim]'s per-status error mapping.
+ * [myPairingResult]/[myPairingHttpError] control `GET /api/pairings/me`; when neither is set it
+ * answers 404 (no active pairing), like the real backend for an unpaired device.
  */
 private class FakeApiService(
     private val registerResult: DeviceRegistration = DeviceRegistration("device-default", "token-default"),
     private var registerError: Throwable? = null,
     private val claimResult: PairingInfo = PairingInfo("pairing-default", "active", "recorder-default"),
-    private val claimHttpError: Int? = null
+    private val claimHttpError: Int? = null,
+    private val myPairingResult: PairingInfo? = null,
+    private val myPairingHttpError: Int? = null
 ) : ApiService {
 
     /** Clears a one-shot [registerError] so a subsequent [registerDevice] call can succeed. */
@@ -67,8 +71,17 @@ private class FakeApiService(
         return claimResult
     }
 
-    override suspend fun getMyPairing(): PairingInfo =
-        throw NotImplementedError("getMyPairing not used in these tests")
+    var getMyPairingCallCount = 0
+        private set
+
+    override suspend fun getMyPairing(): PairingInfo {
+        getMyPairingCallCount++
+        myPairingHttpError?.let { code ->
+            throw HttpException(Response.error<Any>(code, ResponseBody.create(null, "")))
+        }
+        // Unconfigured: behave like the backend for a device with no active pairing.
+        return myPairingResult ?: throw HttpException(Response.error<Any>(404, ResponseBody.create(null, "")))
+    }
 
     override suspend fun createCommand(body: CreateCommandRequest): CommandDto =
         throw NotImplementedError("createCommand not used in these tests")
@@ -164,5 +177,51 @@ class ControllerPairingViewModelTest {
         val state = vm.state.value
         assertTrue(state is ControllerPairingUiState.Error)
         assertTrue((state as ControllerPairingUiState.Error).message.contains("already paired", ignoreCase = true))
+    }
+
+    @Test
+    fun `claim 409 when this controller is already paired recovers the existing pairing`() = runTest {
+        val fakeApi = FakeApiService(
+            claimHttpError = 409,
+            myPairingResult = PairingInfo("p-1", "active", "recorder-1")
+        )
+        val vm = ControllerPairingViewModel(fakeApi, fakeTokenStore).apply { register() }
+        vm.claim("123456")
+        assertEquals(ControllerPairingUiState.Paired("recorder-1"), vm.state.value)
+    }
+
+    @Test
+    fun `starting with a stored token and an active backend pairing reaches Paired without user action`() = runTest {
+        fakeTokenStore.save("tok-1")
+        val fakeApi = FakeApiService(myPairingResult = PairingInfo("p-1", "active", "recorder-1"))
+        val vm = ControllerPairingViewModel(fakeApi, fakeTokenStore)
+        assertEquals(ControllerPairingUiState.Paired("recorder-1"), vm.state.value)
+        assertEquals(1, fakeApi.getMyPairingCallCount)
+    }
+
+    @Test
+    fun `starting with a stored token and no active backend pairing (404) lands on Registered`() = runTest {
+        fakeTokenStore.save("tok-1")
+        val fakeApi = FakeApiService(myPairingHttpError = 404)
+        val vm = ControllerPairingViewModel(fakeApi, fakeTokenStore)
+        assertEquals(ControllerPairingUiState.Registered, vm.state.value)
+    }
+
+    @Test
+    fun `starting with a stored token when the pairing check fails shows a non-registration error`() = runTest {
+        fakeTokenStore.save("tok-1")
+        val fakeApi = FakeApiService(myPairingHttpError = 500)
+        val vm = ControllerPairingViewModel(fakeApi, fakeTokenStore)
+        val state = vm.state.value
+        assertTrue(state is ControllerPairingUiState.Error)
+        assertTrue(!(state as ControllerPairingUiState.Error).fromRegistration)
+    }
+
+    @Test
+    fun `starting without a stored token does not query the backend pairing`() = runTest {
+        val fakeApi = FakeApiService()
+        val vm = ControllerPairingViewModel(fakeApi, fakeTokenStore)
+        assertEquals(ControllerPairingUiState.Unregistered, vm.state.value)
+        assertEquals(0, fakeApi.getMyPairingCallCount)
     }
 }

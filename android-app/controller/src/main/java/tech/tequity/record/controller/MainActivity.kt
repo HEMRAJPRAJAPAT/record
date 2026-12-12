@@ -165,6 +165,10 @@ fun ControllerPairingScreen(
                 }
             }
 
+            is ControllerPairingUiState.CheckingPairing -> {
+                Text("Checking pairing status...")
+            }
+
             is ControllerPairingUiState.Registered, is ControllerPairingUiState.Claiming -> {
                 Text("Enter the pairing code shown on the recorder device.")
                 OutlinedTextField(
