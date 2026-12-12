@@ -11,7 +11,7 @@ import tech.tequity.record.common.network.ApiClient
 import tech.tequity.record.recorder.pairing.AndroidTokenStore
 import tech.tequity.record.recorder.recording.RecordingManager
 import tech.tequity.record.recorder.recording.RecordingResult
-import tech.tequity.record.recorder.upload.RecordingUploader
+import tech.tequity.record.recorder.upload.RetryingRecordingUploader
 
 /**
  * TODO(task-8): base URL and DI wiring will be finalized when the app is fully wired together;
@@ -61,25 +61,10 @@ object CommandExecutorHolder {
         val executor = CommandExecutor(
             api = api,
             recordingManager = recordingManager,
-            // TODO(task-6): replace with the real, retry/backoff-backed implementation of the
-            // RecordingUploader interface (named e.g. RetryingRecordingUploader, NOT
-            // "RecordingUploader" itself — see upload/RecordingUploader.kt's naming-decision
-            // note) once it exists.
-            uploader = NoopRecordingUploader,
+            uploader = RetryingRecordingUploader(api),
             outputFileFactory = { File.createTempFile("recording_", ".m4a", appContext.cacheDir) }
         )
         executorRef = executor
         return executor
-    }
-}
-
-/**
- * TODO(task-6): placeholder [RecordingUploader] used only until the real, retry/backoff-backed
- * implementation lands. Always reports failure so a recording is never silently treated as
- * uploaded.
- */
-private object NoopRecordingUploader : RecordingUploader {
-    override suspend fun upload(result: RecordingResult, startCommandId: String, stopCommandId: String?): Boolean {
-        return false
     }
 }
