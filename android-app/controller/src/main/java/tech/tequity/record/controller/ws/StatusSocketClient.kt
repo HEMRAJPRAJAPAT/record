@@ -22,14 +22,14 @@ sealed class StatusEvent {
  * Frames are JSON objects discriminated by a `type` field; unrecognized `type`s and malformed
  * (non-JSON) frames are silently ignored rather than crashing or invoking [StatusEvent] callbacks.
  */
-class StatusSocketClient(
+open class StatusSocketClient(
     private val baseWsUrl: String,
     private val tokenProvider: () -> String?,
 ) {
     private val client = OkHttpClient()
     private var webSocket: WebSocket? = null
 
-    fun connect(onEvent: (StatusEvent) -> Unit, onDisconnected: () -> Unit) {
+    open fun connect(onEvent: (StatusEvent) -> Unit, onDisconnected: () -> Unit) {
         // The backend's WS server (backend/src/ws/wsServer.js) reads the auth token only from a
         // `token` query parameter on the upgrade request, not from an Authorization header.
         val urlBuilder = baseWsUrl.toHttpUrl().newBuilder()
@@ -60,7 +60,7 @@ class StatusSocketClient(
         )
     }
 
-    fun disconnect() {
+    open fun disconnect() {
         webSocket?.close(NORMAL_CLOSURE_CODE, null)
         webSocket = null
     }
