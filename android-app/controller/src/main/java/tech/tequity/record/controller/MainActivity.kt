@@ -121,17 +121,23 @@ fun ControllerApp(
         }
 
         composable(ROUTE_STATUS) {
+            // The view model is recreated whenever this destination's composition is (rotation,
+            // returning from history, process death), so the id of the command being shown is
+            // saved per back-stack entry and handed back; the view model re-fetches its state.
+            var savedLastCommandId by rememberSaveable { mutableStateOf<String?>(null) }
             val deviceStatusViewModel = remember {
                 DeviceStatusViewModel(
                     socket = StatusSocketClient(buildWsUrl(BuildConfig.BACKEND_BASE_URL), tokenStore),
                     sender = CommandSender(api),
-                    api = api
+                    api = api,
+                    initialLastCommandId = savedLastCommandId
                 )
             }
             DisposableEffect(Unit) {
                 onDispose { deviceStatusViewModel.close() }
             }
             val uiState by deviceStatusViewModel.uiState.collectAsState()
+            LaunchedEffect(uiState.lastCommandId) { savedLastCommandId = uiState.lastCommandId }
             DeviceStatusScreen(
                 uiState = uiState,
                 onStart = deviceStatusViewModel::sendStart,
@@ -256,6 +262,10 @@ fun DeviceStatusScreen(
 
         uiState.lastError?.let { error ->
             Text("Error: $error", color = MaterialTheme.colorScheme.error)
+        }
+
+        uiState.connectionError?.let { error ->
+            Text(error, color = MaterialTheme.colorScheme.error)
         }
 
         Button(onClick = onNavigateToHistory) {

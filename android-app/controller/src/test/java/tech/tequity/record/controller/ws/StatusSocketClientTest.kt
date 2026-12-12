@@ -57,7 +57,7 @@ class StatusSocketClientTest {
 
         val disconnectedLatch = CountDownLatch(1)
         val client = StatusSocketClient(server.url("/ws").toString()) { "secret-token" }
-        client.connect(onEvent = {}, onDisconnected = { disconnectedLatch.countDown() })
+        client.connect(onEvent = {}, onDisconnected = { _ -> disconnectedLatch.countDown() })
 
         awaitEvents(serverListener.opened)
 
@@ -86,7 +86,7 @@ class StatusSocketClientTest {
         val client = StatusSocketClient(server.url("/ws").toString()) { "tok" }
         client.connect(
             onEvent = { events.add(it); eventLatch.countDown() },
-            onDisconnected = { disconnectedLatch.countDown() },
+            onDisconnected = { _ -> disconnectedLatch.countDown() },
         )
 
         awaitEvents(serverListener.opened)
@@ -114,7 +114,7 @@ class StatusSocketClientTest {
         val client = StatusSocketClient(server.url("/ws").toString()) { "tok" }
         client.connect(
             onEvent = { events.add(it); eventLatch.countDown() },
-            onDisconnected = { disconnectedLatch.countDown() },
+            onDisconnected = { _ -> disconnectedLatch.countDown() },
         )
 
         awaitEvents(serverListener.opened)
@@ -142,7 +142,7 @@ class StatusSocketClientTest {
         val client = StatusSocketClient(server.url("/ws").toString()) { "tok" }
         client.connect(
             onEvent = { events.add(it); eventLatch.countDown() },
-            onDisconnected = { disconnectedLatch.countDown() },
+            onDisconnected = { _ -> disconnectedLatch.countDown() },
         )
 
         awaitEvents(serverListener.opened)
@@ -168,7 +168,7 @@ class StatusSocketClientTest {
         val client = StatusSocketClient(server.url("/ws").toString()) { "tok" }
         client.connect(
             onEvent = { events.add(it); eventLatch.countDown() },
-            onDisconnected = { disconnectedLatch.countDown() },
+            onDisconnected = { _ -> disconnectedLatch.countDown() },
         )
 
         awaitEvents(serverListener.opened)
@@ -197,7 +197,7 @@ class StatusSocketClientTest {
 
         val disconnectedLatch = CountDownLatch(1)
         val client = StatusSocketClient(server.url("/ws").toString()) { "tok" }
-        client.connect(onEvent = {}, onDisconnected = { disconnectedLatch.countDown() })
+        client.connect(onEvent = {}, onDisconnected = { _ -> disconnectedLatch.countDown() })
 
         awaitEvents(serverListener.opened)
         serverListener.serverSocket.close(1000, "bye")
@@ -216,7 +216,7 @@ class StatusSocketClientTest {
 
         val connectedLatch = CountDownLatch(1)
         val client = StatusSocketClient(server.url("/ws").toString()) { "tok" }
-        client.connect(onEvent = {}, onDisconnected = {}, onConnected = { connectedLatch.countDown() })
+        client.connect(onEvent = {}, onDisconnected = { _ -> }, onConnected = { connectedLatch.countDown() })
 
         awaitEvents(connectedLatch)
 
@@ -237,7 +237,7 @@ class StatusSocketClientTest {
 
         val disconnectedLatch = CountDownLatch(1)
         val client = StatusSocketClient(server.url("/ws").toString()) { "tok" }
-        client.connect(onEvent = {}, onDisconnected = { disconnectedLatch.countDown() })
+        client.connect(onEvent = {}, onDisconnected = { _ -> disconnectedLatch.countDown() })
         awaitEvents(serverListener.opened)
 
         client.disconnect()
@@ -263,13 +263,13 @@ class StatusSocketClientTest {
         val disconnectedLatch = CountDownLatch(1)
         val client = StatusSocketClient(server.url("/ws").toString()) { "tok" }
         val onEvent: (StatusEvent) -> Unit = { events.add(it); eventLatch.countDown() }
-        client.connect(onEvent = onEvent, onDisconnected = { disconnectedLatch.countDown() })
+        client.connect(onEvent = onEvent, onDisconnected = { _ -> disconnectedLatch.countDown() })
         awaitEvents(firstServer.opened)
 
         firstServer.serverSocket.close(1000, "bye")
         awaitEvents(disconnectedLatch)
 
-        client.connect(onEvent = onEvent, onDisconnected = {})
+        client.connect(onEvent = onEvent, onDisconnected = { _ -> })
         awaitEvents(secondServer.opened)
         secondServer.serverSocket.send("""{"type":"device.status","recorderOnline":true}""")
         awaitEvents(eventLatch)
@@ -277,6 +277,26 @@ class StatusSocketClientTest {
         assertEquals(listOf(StatusEvent.DeviceStatus(true)), events)
 
         client.disconnect()
+        server.shutdown()
+    }
+
+    @Test
+    fun `onDisconnected receives the server's close code, such as 4401 for a rejected token`() {
+        val server = MockWebServer()
+        val serverListener = CapturingServerListener()
+        server.enqueue(MockResponse().withWebSocketUpgrade(serverListener))
+        server.start()
+
+        val codes = mutableListOf<Int?>()
+        val disconnectedLatch = CountDownLatch(1)
+        val client = StatusSocketClient(server.url("/ws").toString()) { "bad-token" }
+        client.connect(onEvent = {}, onDisconnected = { code -> codes.add(code); disconnectedLatch.countDown() })
+
+        awaitEvents(serverListener.opened)
+        serverListener.serverSocket.close(StatusSocketClient.CLOSE_CODE_UNAUTHORIZED, "invalid token")
+        awaitEvents(disconnectedLatch)
+
+        assertEquals(listOf<Int?>(StatusSocketClient.CLOSE_CODE_UNAUTHORIZED), codes)
         server.shutdown()
     }
 }

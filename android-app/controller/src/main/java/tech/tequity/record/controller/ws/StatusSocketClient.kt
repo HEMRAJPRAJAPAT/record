@@ -25,7 +25,8 @@ sealed class StatusEvent {
  *
  * Only the most recently [connect]ed socket is "current": callbacks from any other socket (one
  * replaced by a later [connect], or one this client closed itself via [disconnect]) are dropped.
- * In particular a client-initiated [disconnect] never fires `onDisconnected` - that callback
+ * `onDisconnected` receives the server's close code (`null` for a transport failure). In
+ * particular a client-initiated [disconnect] never fires `onDisconnected` - that callback
  * means "the connection was lost", which drives the caller's polling/reconnect fallback, and must
  * not fire when the caller itself asked to shut down. Reconnection is left to the caller (see
  * [tech.tequity.record.controller.devicestatus.DeviceStatusViewModel]), which can simply call
@@ -50,7 +51,7 @@ open class StatusSocketClient(
 
     open fun connect(
         onEvent: (StatusEvent) -> Unit,
-        onDisconnected: () -> Unit,
+        onDisconnected: (closeCode: Int?) -> Unit,
         onConnected: () -> Unit = {},
     ) {
         // The backend's WS server (backend/src/ws/wsServer.js) reads the auth token only from a
@@ -85,11 +86,12 @@ open class StatusSocketClient(
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                    if (isCurrent()) onDisconnected()
+                    // `code` is the peer's close code, e.g. CLOSE_CODE_UNAUTHORIZED.
+                    if (isCurrent()) onDisconnected(code)
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    if (isCurrent()) onDisconnected()
+                    if (isCurrent()) onDisconnected(null)
                 }
             },
         )
@@ -134,8 +136,15 @@ open class StatusSocketClient(
         }
     }
 
-    private companion object {
-        const val NORMAL_CLOSURE_CODE = 1000
-        const val PING_INTERVAL_SECONDS = 20L
+    companion object {
+        /**
+         * Close code the backend (backend/src/ws/wsServer.js) sends after the upgrade when the
+         * token is missing or invalid. Note OkHttp's `onOpen` has already fired by then, since the
+         * backend authenticates only after completing the upgrade.
+         */
+        const val CLOSE_CODE_UNAUTHORIZED = 4401
+
+        private const val NORMAL_CLOSURE_CODE = 1000
+        private const val PING_INTERVAL_SECONDS = 20L
     }
 }
