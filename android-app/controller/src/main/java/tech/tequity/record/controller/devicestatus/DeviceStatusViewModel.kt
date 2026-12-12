@@ -82,6 +82,13 @@ class DeviceStatusViewModel(
      */
     private val unmatchedUpdates = LinkedHashMap<String, StatusEvent.CommandUpdated>()
 
+    /**
+     * Guards every "is this the current command? then write its state" step (send result, socket
+     * event, poll result), so a check against [lastCommandId] and the write it permits can't be
+     * interleaved with another thread switching [lastCommandId]. Also guards [unmatchedUpdates].
+     */
+    private val commandStateLock = Any()
+
     init {
         connectSocket()
     }
@@ -112,12 +119,14 @@ class DeviceStatusViewModel(
         scope.launch {
             send().fold(
                 onSuccess = { command ->
-                    lastCommandId = command.id
-                    val earlyUpdate = synchronized(unmatchedUpdates) { unmatchedUpdates.remove(command.id) }
-                    _uiState.value = if (earlyUpdate != null && stateRank(earlyUpdate.state) > stateRank(command.state)) {
-                        _uiState.value.copy(lastCommandState = earlyUpdate.state, lastError = earlyUpdate.failureReason)
-                    } else {
-                        _uiState.value.copy(lastCommandState = command.state, lastError = null)
+                    synchronized(commandStateLock) {
+                        lastCommandId = command.id
+                        val earlyUpdate = unmatchedUpdates.remove(command.id)
+                        _uiState.value = if (earlyUpdate != null && stateRank(earlyUpdate.state) > stateRank(command.state)) {
+                            _uiState.value.copy(lastCommandState = earlyUpdate.state, lastError = earlyUpdate.failureReason)
+                        } else {
+                            _uiState.value.copy(lastCommandState = command.state, lastError = null)
+                        }
                     }
                     // Nothing will push updates for this command while the socket is down, so
                     // (re)start polling now - for this command, on a fresh interval - rather than
@@ -142,7 +151,7 @@ class DeviceStatusViewModel(
         // Any event arriving proves the socket is live, so the polling fallback is no longer needed.
         markConnected()
         when (event) {
-            is StatusEvent.CommandUpdated -> {
+            is StatusEvent.CommandUpdated -> synchronized(commandStateLock) {
                 if (event.commandId == lastCommandId) {
                     _uiState.value = _uiState.value.copy(
                         lastCommandState = event.state,
@@ -188,7 +197,8 @@ class DeviceStatusViewModel(
         }
     }
 
-    private fun rememberUnmatchedUpdate(event: StatusEvent.CommandUpdated) = synchronized(unmatchedUpdates) {
+    /** Caller must hold [commandStateLock]. */
+    private fun rememberUnmatchedUpdate(event: StatusEvent.CommandUpdated) {
         unmatchedUpdates.remove(event.commandId)
         unmatchedUpdates[event.commandId] = event
         while (unmatchedUpdates.size > MAX_UNMATCHED_UPDATES) {
@@ -212,11 +222,13 @@ class DeviceStatusViewModel(
                     val command = api.getCommand(commandId)
                     // Re-check after the request: a newer command may have been sent meanwhile,
                     // and this (older) result must not overwrite its state.
-                    if (command.id == lastCommandId) {
-                        _uiState.value = _uiState.value.copy(
-                            lastCommandState = command.state,
-                            lastError = command.failureReason
-                        )
+                    synchronized(commandStateLock) {
+                        if (command.id == lastCommandId) {
+                            _uiState.value = _uiState.value.copy(
+                                lastCommandState = command.state,
+                                lastError = command.failureReason
+                            )
+                        }
                     }
                 } catch (e: CancellationException) {
                     throw e

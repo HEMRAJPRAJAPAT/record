@@ -1,5 +1,6 @@
 package tech.tequity.record.controller.ws
 
+import java.util.concurrent.TimeUnit
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -34,7 +35,10 @@ open class StatusSocketClient(
     private val baseWsUrl: String,
     private val tokenProvider: () -> String?,
 ) {
-    private val client = OkHttpClient()
+    // Periodic pings make a silently dead connection (e.g. a network switch with no FIN) surface as
+    // onFailure -> onDisconnected, so the caller's polling/reconnect fallback actually kicks in.
+    // The backend's `ws` server answers pings automatically.
+    private val client = OkHttpClient.Builder().pingInterval(PING_INTERVAL_SECONDS, TimeUnit.SECONDS).build()
 
     private var webSocket: WebSocket? = null
 
@@ -132,5 +136,6 @@ open class StatusSocketClient(
 
     private companion object {
         const val NORMAL_CLOSURE_CODE = 1000
+        const val PING_INTERVAL_SECONDS = 20L
     }
 }
