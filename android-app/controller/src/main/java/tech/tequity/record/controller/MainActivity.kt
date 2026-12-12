@@ -98,9 +98,15 @@ fun ControllerApp(
     // Once pairing succeeds, move on to the status screen; the pairing screen is popped off the
     // back stack so the back button doesn't return the user to a stale pairing flow.
     LaunchedEffect(pairingState) {
-        if (pairingState is ControllerPairingUiState.Paired) {
+        // This effect re-fires after rotation (activity recreation) while still Paired, when the
+        // restored back stack is already past the pairing screen: only navigate away from pairing
+        // itself, and never stack a second status entry on top of an existing one.
+        if (pairingState is ControllerPairingUiState.Paired &&
+            navController.currentDestination?.route == ROUTE_PAIRING
+        ) {
             navController.navigate(ROUTE_STATUS) {
                 popUpTo(ROUTE_PAIRING) { inclusive = true }
+                launchSingleTop = true
             }
         }
     }

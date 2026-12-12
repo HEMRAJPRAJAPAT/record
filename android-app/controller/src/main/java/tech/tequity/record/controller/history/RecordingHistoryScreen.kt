@@ -12,24 +12,17 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import tech.tequity.record.common.network.RecordingDto
 
 /**
- * Renders the controller's recording-history list from [viewModel].uiState: each [RecordingDto]'s
- * status, duration, and stop reason, plus any fetch [RecordingHistoryUiState.error] (shown without
+ * Renders the controller's recording-history list from [uiState] (collected from
+ * [RecordingHistoryViewModel] by the NavHost in MainActivity): each [RecordingDto]'s status,
+ * duration, and stop reason, plus any fetch [RecordingHistoryUiState.error] (shown without
  * clearing whatever items are already on screen - see [RecordingHistoryViewModel]).
  */
-@Composable
-fun RecordingHistoryScreen(viewModel: RecordingHistoryViewModel) {
-    val uiState by viewModel.uiState.collectAsState()
-    RecordingHistoryContent(uiState)
-}
-
 @Composable
 fun RecordingHistoryContent(uiState: RecordingHistoryUiState) {
     Column(modifier = Modifier.fillMaxSize()) {

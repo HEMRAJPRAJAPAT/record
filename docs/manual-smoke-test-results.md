@@ -57,26 +57,28 @@ disposable local Postgres instance (not the production database).
    and back, so the client reconnects to the status WebSocket each time status becomes visible
    again.
 
-## A pre-existing backend bug discovered (not part of this task's scope)
+## A pre-existing backend bug discovered (since fixed on this branch)
 
 While running the pairing-claim flow, the controller first showed: "Error: Pairing succeeded but
 no recorder device was returned." Investigation showed `POST /api/pairings/claim`
-(`backend/src/routes/pairings.js`) returns the field `recorderDeviceId`, but the Android
+(`backend/src/routes/pairings.js`) returned the field `recorderDeviceId`, but the Android
 `PairingInfo` DTO (`android-app/common/.../ApiModels.kt`) — and the sibling `GET
 /api/pairings/me` endpoint, which returns the field correctly — both expect `counterpartDeviceId`.
-This means **every real claim call against the unpatched backend fails to surface the recorder's
-device ID to the controller UI**, even though the pairing itself is created successfully
-server-side. `ControllerPairingViewModelTest` doesn't catch this because its fake `ApiService`
-returns a `PairingInfo` object directly (bypassing JSON field-name mapping entirely).
+This meant every real claim call failed to surface the recorder's device ID to the controller UI,
+even though the pairing itself was created successfully server-side.
+`ControllerPairingViewModelTest` didn't catch this because its fake `ApiService` returns a
+`PairingInfo` object directly (bypassing JSON field-name mapping entirely).
 
-To finish verifying the NavHost's `Paired`-triggered navigation against a real backend, I
-temporarily patched `backend/src/routes/pairings.js` locally (renaming `recorderDeviceId` →
-`counterpartDeviceId` in the `/claim` response) and restarted the backend. This was **not
-committed** — `backend/src/routes/pairings.js` is back to its original content (confirmed with
-`git diff`), and the local Postgres/backend processes used for this test were temporary and have
-been stopped. **This is a real bug in merged backend code and should be fixed in a follow-up** (one
-line: change `recorderDeviceId:` to `counterpartDeviceId:` in the `/claim` handler); it's outside
-this task's file scope (`android-app/controller/**`) so it was not fixed here.
+To finish verifying the NavHost's `Paired`-triggered navigation against a real backend during this
+smoke test, the `/claim` response was temporarily patched locally (not committed at the time).
+
+**Status: fixed.** The backend fix landed on this branch afterwards in commit `5a8fede`
+("fix(backend): correct POST /api/pairings/claim field name to counterpartDeviceId"), so `/claim`
+now returns `counterpartDeviceId`, matching `/me` and `PairingInfo`. A structural contract test,
+`android-app/common/src/test/java/tech/tequity/record/common/network/ApiContractTest.kt`, now
+round-trips a real-backend-shaped `/claim` (and `/me`) body through the real `ApiClient`, and
+fails if any DTO property's JSON key is missing from a response, so this bug class is caught going
+forward.
 
 ## What could NOT be tested, and why
 
