@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Debug build only (see src/debug/AndroidManifest.xml). -->
+<!--
+    Applies to all build types. This recorder is being distributed as a release
+    build that still talks to a single known server over plain HTTP (local
+    network testing, per explicit user decision — not Play Store distribution).
+    Cleartext is scoped only to that one address, never opened broadly.
+    Switch to HTTPS and remove this file once a real backend domain exists.
+-->
 <network-security-config>
     <domain-config cleartextTrafficPermitted="true">
         <!-- Android emulator alias for the host machine's localhost. -->
