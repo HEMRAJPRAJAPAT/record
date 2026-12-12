@@ -1,13 +1,13 @@
 {
   "project_info": {
-    "project_number": "000000000000",
-    "project_id": "record-recorder-placeholder",
-    "storage_bucket": "record-recorder-placeholder.appspot.com"
+    "project_number": "566332077943",
+    "project_id": "remote-recorder-e528f",
+    "storage_bucket": "remote-recorder-e528f.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:000000000000:android:0000000000000000000000",
+        "mobilesdk_app_id": "1:566332077943:android:9e69133ce4ba3a0db05372",
         "android_client_info": {
           "package_name": "tech.tequity.record.recorder"
         }
@@ -15,7 +15,7 @@
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyFAKE00000000000000000000000000000"
+          "current_key": "AIzaSyDoH8P-qr_IzQfjSQvwkoKRyb3BU3cX0Dc"
         }
       ],
       "services": {
