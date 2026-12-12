@@ -50,14 +50,21 @@ object CommandExecutorHolder {
             clock = { System.currentTimeMillis() },
             onAutoStop = { result: RecordingResult ->
                 autoStopScope.launch { executorRef?.handleAutoStop(result) }
-            }
+            },
+            // Reuses the same scope that drives onAutoStop's own dispatch, so the periodic
+            // 2-hour-cap check (see RecordingManager.start/checkAutoStop) actually runs in
+            // production rather than requiring some other component to remember to call
+            // checkAutoStop() on a timer of its own.
+            scope = autoStopScope
         )
 
         val executor = CommandExecutor(
             api = api,
             recordingManager = recordingManager,
-            // TODO(task-6): replace with the real RecordingUploader (retry/backoff-backed) once
-            // it exists; see upload/RecordingUploader.kt for the reconciliation note.
+            // TODO(task-6): replace with the real, retry/backoff-backed implementation of the
+            // RecordingUploader interface (named e.g. RetryingRecordingUploader, NOT
+            // "RecordingUploader" itself — see upload/RecordingUploader.kt's naming-decision
+            // note) once it exists.
             uploader = NoopRecordingUploader,
             outputFileFactory = { File.createTempFile("recording_", ".m4a", appContext.cacheDir) }
         )

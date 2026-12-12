@@ -2,6 +2,13 @@ package tech.tequity.record.recorder.recording
 
 import android.media.MediaRecorder
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 /**
  * Mandatory recording duration cap (design doc §8, confirmed with user): a recording that
@@ -9,6 +16,9 @@ import java.io.File
  * draining battery/storage. 2 hours = 7_200_000 ms.
  */
 const val MAX_RECORDING_DURATION_MS = 7_200_000L // 2 hours
+
+/** Default interval at which the background driver re-checks the duration cap. */
+const val DEFAULT_AUTO_STOP_POLL_INTERVAL_MS = 30_000L
 
 data class RecordingResult(val file: File, val durationMs: Long, val stopReason: String)
 
@@ -23,18 +33,27 @@ data class RecordingResult(val file: File, val durationMs: Long, val stopReason:
  * `RECORD_AUDIO` permission, by throwing directly), and [clock] lets tests drive the
  * [MAX_RECORDING_DURATION_MS] auto-stop cap with virtual time instead of sleeping real time.
  *
- * [checkAutoStop] must be invoked periodically by the caller (e.g. from a foreground-service
- * timer loop) while a recording is in progress; this class does not run its own background timer
- * so that its auto-stop behavior stays fully deterministic and test-driven.
+ * [checkAutoStop] can be called directly (e.g. by a test, to assert the cap logic in isolation),
+ * but in addition, [start] itself launches a periodic driver coroutine on [scope] that calls
+ * [checkAutoStop] every [autoStopPollIntervalMs] for as long as recording continues, and is
+ * cancelled by [stop]/auto-stop — so in production, nothing external needs to remember to poll:
+ * a recording really does auto-stop on its own once the cap is reached. [scope] and
+ * [autoStopPollIntervalMs] are additive, defaulted constructor parameters (beyond the plan
+ * brief's 3-arg signature) precisely so this periodic behavior is both real in production and
+ * independently testable with a virtual-time `TestScope` (see `RecordingManagerTest`), the same
+ * pattern `HeartbeatScheduler` uses elsewhere in this module.
  */
 class RecordingManager(
     private val recorderFactory: () -> MediaRecorder,
     private val clock: () -> Long,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    private val autoStopPollIntervalMs: Long = DEFAULT_AUTO_STOP_POLL_INTERVAL_MS,
     private val onAutoStop: (RecordingResult) -> Unit
 ) {
     private var recorder: MediaRecorder? = null
     private var outputFile: File? = null
     private var startedAt: Long = 0L
+    private var autoStopPollJob: Job? = null
 
     val isRecording: Boolean
         get() = recorder != null
@@ -43,6 +62,8 @@ class RecordingManager(
      * Starts recording to [outputFile]. Throws [java.io.IOException] if the recorder cannot be
      * prepared/started (e.g. insufficient storage) and [SecurityException] if the `RECORD_AUDIO`
      * permission has been revoked; callers (see `CommandExecutor`) are expected to catch both.
+     *
+     * Also starts the periodic auto-stop driver described in the class doc.
      */
     fun start(outputFile: File) {
         check(!isRecording) { "start() called while already recording" }
@@ -58,12 +79,23 @@ class RecordingManager(
         recorder = newRecorder
         this.outputFile = outputFile
         startedAt = clock()
+
+        autoStopPollJob = scope.launch {
+            while (isActive) {
+                delay(autoStopPollIntervalMs)
+                checkAutoStop()
+                if (!isRecording) break
+            }
+        }
     }
 
     /** Stops the current recording and returns the result tagged with [reason]. */
     fun stop(reason: String): RecordingResult {
         val currentRecorder = checkNotNull(recorder) { "stop() called while not recording" }
         val currentFile = checkNotNull(outputFile)
+
+        autoStopPollJob?.cancel()
+        autoStopPollJob = null
 
         currentRecorder.stop()
         currentRecorder.release()
@@ -80,7 +112,8 @@ class RecordingManager(
     /**
      * Stops the recording with reason "duration limit reached" and notifies [onAutoStop] if
      * [MAX_RECORDING_DURATION_MS] has elapsed since [start]. A no-op if not currently recording
-     * or if the cap has not yet been reached. Must be driven by the caller (see class doc).
+     * or if the cap has not yet been reached. Called automatically by the periodic driver
+     * started in [start]; also safe (and useful in tests) to call directly.
      */
     fun checkAutoStop() {
         if (!isRecording) return
