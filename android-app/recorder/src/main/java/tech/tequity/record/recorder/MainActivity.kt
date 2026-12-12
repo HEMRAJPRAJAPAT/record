@@ -2,6 +2,7 @@ package tech.tequity.record.recorder
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -44,9 +45,14 @@ class MainActivity : ComponentActivity() {
     private lateinit var remoteControlToggleButton: Button
     private lateinit var remoteControlStatusText: TextView
 
-    private val requestRecordAudioPermission =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) {
+    // Requests RECORD_AUDIO (required on all supported API levels) together with
+    // POST_NOTIFICATIONS on API 33+ (required there for ANY notification, including a
+    // foreground-service one, to actually display) — both are asked for up front, before the
+    // service is started, since without POST_NOTIFICATIONS the mandatory "remote control enabled"
+    // notification could otherwise silently fail to show.
+    private val requestRemoteControlPermissions =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
+            if (hasRecordAudioPermission()) {
                 RemoteControlForegroundService.start(this)
             }
             renderRemoteControlToggle()
@@ -89,27 +95,44 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        if (hasRecordAudioPermission()) {
+        if (hasRecordAudioPermission() && hasPostNotificationsPermission()) {
             RemoteControlForegroundService.start(this)
             renderRemoteControlToggle()
         } else {
-            requestRecordAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
+            requestRemoteControlPermissions.launch(requiredRuntimePermissions())
         }
+    }
+
+    private fun requiredRuntimePermissions(): Array<String> {
+        val permissions = mutableListOf(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        return permissions.toTypedArray()
     }
 
     private fun hasRecordAudioPermission(): Boolean =
         ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
 
+    // POST_NOTIFICATIONS doesn't exist as a runtime permission before API 33, where notifications
+    // are always allowed by default; only API 33+ requires (and can deny) it.
+    private fun hasPostNotificationsPermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+
     private fun renderRemoteControlToggle() {
         val running = RemoteControlForegroundService.isRunning(this)
         remoteControlToggleButton.text = getString(
             if (running) R.string.remote_control_toggle_disable else R.string.remote_control_toggle_enable
         )
-        remoteControlStatusText.text = if (!hasRecordAudioPermission() && !running) {
-            getString(R.string.remote_control_permission_required)
-        } else {
-            ""
+        remoteControlStatusText.text = when {
+            running && !hasPostNotificationsPermission() ->
+                getString(R.string.remote_control_notifications_permission_warning)
+            !running && (!hasRecordAudioPermission() || !hasPostNotificationsPermission()) ->
+                getString(R.string.remote_control_permission_required)
+            else -> ""
         }
     }
 

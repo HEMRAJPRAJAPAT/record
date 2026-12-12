@@ -12,5 +12,6 @@
     <string name="remote_control_notification_text">This device can be recorded remotely.</string>
     <string name="remote_control_toggle_enable">Enable remote control</string>
     <string name="remote_control_toggle_disable">Disable remote control</string>
-    <string name="remote_control_permission_required">Microphone permission is required to enable remote control.</string>
+    <string name="remote_control_permission_required">Microphone and notification permissions are required to enable remote control.</string>
+    <string name="remote_control_notifications_permission_warning">Notification permission is denied; the required "remote control enabled" notification may not be visible.</string>
 </resources>
