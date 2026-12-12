@@ -8,13 +8,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import tech.tequity.record.recorder.command.CommandDeduplicator
-import tech.tequity.record.recorder.command.CommandExecutor
+import tech.tequity.record.recorder.command.CommandExecutorHolder
 
 /**
  * Receives remote commands (START_RECORDING / STOP_RECORDING) pushed from the
  * backend via FCM data messages, deduplicates redelivered pushes (FCM only
- * guarantees at-least-once delivery), and dispatches new ones to
- * [CommandExecutor].
+ * guarantees at-least-once delivery), and dispatches new ones to the real
+ * `CommandExecutor` obtained from [CommandExecutorHolder] (this service is manifest-registered,
+ * so it has no constructor injection available).
  */
 class RecorderFcmService : FirebaseMessagingService() {
 
@@ -30,7 +31,7 @@ class RecorderFcmService : FirebaseMessagingService() {
         }
 
         serviceScope.launch {
-            CommandExecutor.execute(commandId, type)
+            CommandExecutorHolder.get(applicationContext).execute(commandId, type)
         }
     }
 
