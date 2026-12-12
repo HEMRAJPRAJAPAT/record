@@ -6,4 +6,11 @@
     <string name="pairing_state_awaiting_claim">Pairing code: %1$s. Enter this on the controller device.</string>
     <string name="pairing_state_paired">Paired with controller %1$s.</string>
     <string name="pairing_state_error">Something went wrong: %1$s</string>
+
+    <string name="remote_control_channel_name">Remote control</string>
+    <string name="remote_control_notification_title">Remote control enabled</string>
+    <string name="remote_control_notification_text">This device can be recorded remotely.</string>
+    <string name="remote_control_toggle_enable">Enable remote control</string>
+    <string name="remote_control_toggle_disable">Disable remote control</string>
+    <string name="remote_control_permission_required">Microphone permission is required to enable remote control.</string>
 </resources>

@@ -1,12 +1,16 @@
 package tech.tequity.record.recorder
 
-import android.app.Activity
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -16,18 +20,20 @@ import tech.tequity.record.common.network.ApiClient
 import tech.tequity.record.recorder.pairing.AndroidTokenStore
 import tech.tequity.record.recorder.pairing.PairingUiState
 import tech.tequity.record.recorder.pairing.PairingViewModel
+import tech.tequity.record.recorder.service.RemoteControlForegroundService
 
 /**
  * Entry point screen for the recorder device: lets the user register the device and pair it
- * with a controller, rendering each [PairingUiState] as it changes.
+ * with a controller, rendering each [PairingUiState] as it changes, and lets the user grant the
+ * microphone permission and toggle the remote-control foreground service on/off.
  *
  * TODO(task-8): base URL and DI wiring will be finalized when the app is fully wired together;
  * [BACKEND_BASE_URL] is a placeholder until then.
  */
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
 
-    // Activity-scoped; cancelled in onDestroy since this is a plain Activity (no lifecycleScope
-    // dependency has been added to this module yet).
+    // Activity-scoped; cancelled in onDestroy since this is a plain ComponentActivity (no
+    // lifecycleScope dependency has been added to this module yet).
     private val activityScope = CoroutineScope(Dispatchers.Main.immediate + Job())
 
     private lateinit var viewModel: PairingViewModel
@@ -35,6 +41,16 @@ class MainActivity : Activity() {
     private lateinit var statusText: TextView
     private lateinit var registerButton: Button
     private lateinit var startPairingButton: Button
+    private lateinit var remoteControlToggleButton: Button
+    private lateinit var remoteControlStatusText: TextView
+
+    private val requestRecordAudioPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                RemoteControlForegroundService.start(this)
+            }
+            renderRemoteControlToggle()
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,15 +63,54 @@ class MainActivity : Activity() {
 
         registerButton.setOnClickListener { viewModel.register() }
         startPairingButton.setOnClickListener { viewModel.startPairing() }
+        remoteControlToggleButton.setOnClickListener { onRemoteControlToggleClicked() }
 
         activityScope.launch {
             viewModel.state.collect { state -> render(state) }
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Re-check on every resume (rather than caching a value) so the toggle reflects the
+        // service's true state even if the OS killed the process while the app was backgrounded.
+        renderRemoteControlToggle()
+    }
+
     override fun onDestroy() {
         activityScope.coroutineContext[Job]?.cancel()
         super.onDestroy()
+    }
+
+    private fun onRemoteControlToggleClicked() {
+        if (RemoteControlForegroundService.isRunning(this)) {
+            RemoteControlForegroundService.stop(this)
+            renderRemoteControlToggle()
+            return
+        }
+
+        if (hasRecordAudioPermission()) {
+            RemoteControlForegroundService.start(this)
+            renderRemoteControlToggle()
+        } else {
+            requestRecordAudioPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    private fun hasRecordAudioPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun renderRemoteControlToggle() {
+        val running = RemoteControlForegroundService.isRunning(this)
+        remoteControlToggleButton.text = getString(
+            if (running) R.string.remote_control_toggle_disable else R.string.remote_control_toggle_enable
+        )
+        remoteControlStatusText.text = if (!hasRecordAudioPermission() && !running) {
+            getString(R.string.remote_control_permission_required)
+        } else {
+            ""
+        }
     }
 
     private fun buildLayout(): View {
@@ -71,6 +126,10 @@ class MainActivity : Activity() {
             text = "Start pairing"
             isEnabled = false
         }
+        remoteControlStatusText = TextView(this)
+        remoteControlToggleButton = Button(this).apply {
+            text = getString(R.string.remote_control_toggle_enable)
+        }
 
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -79,6 +138,8 @@ class MainActivity : Activity() {
             addView(statusText)
             addView(registerButton)
             addView(startPairingButton)
+            addView(remoteControlStatusText)
+            addView(remoteControlToggleButton)
         }
     }
 
