@@ -33,7 +33,10 @@ router.post(
       res.status(200).json({
         pairingId: pairing.id,
         status: pairing.status,
-        recorderDeviceId: pairing.recorder_device_id,
+        // Matches GET /me's field name (and the Android PairingInfo DTO, which both the
+        // controller and recorder apps share) so callers don't need a different shape depending
+        // on which endpoint they hit.
+        counterpartDeviceId: pairing.recorder_device_id,
       });
     } catch (err) {
       if (err instanceof pairingService.NotFoundError) {

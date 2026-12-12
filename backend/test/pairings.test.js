@@ -48,7 +48,7 @@ test('controller claims a valid code and both devices become paired', async () =
     .send({ pairingCode: start.body.pairingCode });
   expect(claim.status).toBe(200);
   expect(claim.body.status).toBe('active');
-  expect(claim.body.recorderDeviceId).toBe(recorder.deviceId);
+  expect(claim.body.counterpartDeviceId).toBe(recorder.deviceId);
 });
 
 test('claiming an expired code returns 410', async () => {
@@ -163,7 +163,7 @@ test('a new pairing can be claimed for the same recorder after unpairing', async
 
   expect(claimB.status).toBe(200);
   expect(claimB.body.status).toBe('active');
-  expect(claimB.body.recorderDeviceId).toBe(recorder.deviceId);
+  expect(claimB.body.counterpartDeviceId).toBe(recorder.deviceId);
 });
 
 test('a device not party to the pairing cannot unpair it', async () => {
@@ -217,5 +217,5 @@ test('an unswept expired pending row never shadows a live pending row sharing th
 
   expect(res.status).toBe(200);
   expect(res.body.status).toBe('active');
-  expect(res.body.recorderDeviceId).toBe(liveRecorder.deviceId);
+  expect(res.body.counterpartDeviceId).toBe(liveRecorder.deviceId);
 });
