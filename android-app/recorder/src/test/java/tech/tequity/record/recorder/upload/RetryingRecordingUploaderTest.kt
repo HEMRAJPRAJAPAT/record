@@ -21,6 +21,7 @@ import tech.tequity.record.common.network.FcmTokenRequest
 import tech.tequity.record.common.network.HeartbeatRequest
 import tech.tequity.record.common.network.PairingCodeResponse
 import tech.tequity.record.common.network.PairingInfo
+import tech.tequity.record.common.network.RecordingCreatedDto
 import tech.tequity.record.common.network.RecordingDto
 import tech.tequity.record.common.network.RegisterRequest
 import tech.tequity.record.recorder.recording.RecordingResult
@@ -32,7 +33,7 @@ import tech.tequity.record.recorder.recording.RecordingResult
  */
 private class FakeApiService(
     private val failFirstNCalls: Int = 0,
-    private val uploadResult: RecordingDto = RecordingDto("r-1", "completed", 12, "command", "2026-12-11T00:00:00Z")
+    private val uploadResult: RecordingCreatedDto = RecordingCreatedDto("r-1", "completed")
 ) : ApiService {
     var uploadCallCount = 0
         private set
@@ -70,7 +71,7 @@ private class FakeApiService(
         stopCommandId: RequestBody?,
         durationSeconds: RequestBody,
         stopReason: RequestBody
-    ): RecordingDto {
+    ): RecordingCreatedDto {
         uploadCallCount++
         if (uploadCallCount <= failFirstNCalls) {
             throw IOException("simulated network failure")
@@ -96,7 +97,7 @@ class RetryingRecordingUploaderTest {
 
     @Test
     fun `upload succeeds on the first try`() = runTest {
-        val fakeApi = FakeApiService(uploadResult = RecordingDto("r-1", "completed", 12, "command", "2026-12-11T00:00:00Z"))
+        val fakeApi = FakeApiService(uploadResult = RecordingCreatedDto("r-1", "completed"))
         val uploader = RetryingRecordingUploader(fakeApi)
         val success = uploader.upload(fakeRecordingResult(), "cmd-1", "cmd-2")
         assertTrue(success)
@@ -105,7 +106,7 @@ class RetryingRecordingUploaderTest {
 
     @Test
     fun `upload retries once after a network failure then succeeds`() = runTest {
-        val fakeApi = FakeApiService(failFirstNCalls = 1, uploadResult = RecordingDto("r-1", "completed", 12, "command", "2026-12-11T00:00:00Z"))
+        val fakeApi = FakeApiService(failFirstNCalls = 1, uploadResult = RecordingCreatedDto("r-1", "completed"))
         val uploader = RetryingRecordingUploader(fakeApi, BackoffPolicy(maxRetries = 5, initialDelayMs = 1))
         val success = uploader.upload(fakeRecordingResult(), "cmd-1", "cmd-2")
         assertTrue(success)

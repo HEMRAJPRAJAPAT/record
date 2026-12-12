@@ -16,6 +16,7 @@ import tech.tequity.record.common.network.FcmTokenRequest
 import tech.tequity.record.common.network.HeartbeatRequest
 import tech.tequity.record.common.network.PairingCodeResponse
 import tech.tequity.record.common.network.PairingInfo
+import tech.tequity.record.common.network.RecordingCreatedDto
 import tech.tequity.record.common.network.RecordingDto
 import tech.tequity.record.common.network.RegisterRequest
 
@@ -65,7 +66,7 @@ class RecordingFakeApi : ApiService {
         stopCommandId: RequestBody?,
         durationSeconds: RequestBody,
         stopReason: RequestBody
-    ): RecordingDto = unused()
+    ): RecordingCreatedDto = unused()
     override suspend fun listRecordings(): List<RecordingDto> = unused()
     override suspend fun downloadRecording(id: String): Response<ResponseBody> = unused()
 

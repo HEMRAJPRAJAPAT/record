@@ -16,7 +16,15 @@ data class CommandDto(
     val expiresAt: String,
     val failureReason: String?
 )
+// GET /api/recordings (and the single-recording shape it's built from) serializes the id as
+// `id` - this DTO is valid as-is for that response.
 data class RecordingDto(val id: String, val status: String, val durationSeconds: Int?, val stopReason: String?, val createdAt: String)
+
+// POST /api/recordings (backend/src/routes/recordings.js) returns a different, narrower shape
+// than RecordingDto: `res.status(201).json({ recordingId: recording.id, status: recording.status })`
+// - notably the id key is `recordingId`, not `id`, and there's no durationSeconds/stopReason/
+// createdAt. Kept as its own DTO rather than overloading RecordingDto for both shapes.
+data class RecordingCreatedDto(@SerializedName("recordingId") val id: String, val status: String)
 data class RegisterRequest(val role: String)
 data class HeartbeatRequest(val remoteControlEnabled: Boolean)
 data class FcmTokenRequest(val fcmToken: String)

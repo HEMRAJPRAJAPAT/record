@@ -49,7 +49,7 @@ interface ApiService {
         @Part("stopCommandId") stopCommandId: RequestBody?,
         @Part("durationSeconds") durationSeconds: RequestBody,
         @Part("stopReason") stopReason: RequestBody
-    ): RecordingDto
+    ): RecordingCreatedDto
 
     @GET("/api/recordings")
     suspend fun listRecordings(): List<RecordingDto>

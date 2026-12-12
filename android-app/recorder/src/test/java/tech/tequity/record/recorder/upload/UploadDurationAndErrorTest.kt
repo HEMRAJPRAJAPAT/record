@@ -12,7 +12,7 @@ import org.junit.Test
 import retrofit2.HttpException
 import retrofit2.Response
 import tech.tequity.record.common.network.ApiService
-import tech.tequity.record.common.network.RecordingDto
+import tech.tequity.record.common.network.RecordingCreatedDto
 import tech.tequity.record.recorder.recording.MAX_RECORDING_DURATION_MS
 import tech.tequity.record.recorder.recording.MAX_RECORDING_DURATION_SECONDS
 import tech.tequity.record.recorder.recording.RecordingResult
@@ -43,9 +43,9 @@ class UploadDurationAndErrorTest {
                 stopCommandId: RequestBody?,
                 durationSeconds: RequestBody,
                 stopReason: RequestBody
-            ): RecordingDto {
+            ): RecordingCreatedDto {
                 sentDuration = Buffer().also { durationSeconds.writeTo(it) }.readUtf8()
-                return RecordingDto("r-1", "completed", 7200, "duration limit reached", "2026-12-11T00:00:00Z")
+                return RecordingCreatedDto("r-1", "completed")
             }
         }
         RetryingRecordingUploader(api).upload(result(MAX_RECORDING_DURATION_MS + 15_000), "cmd-1", null)
@@ -62,7 +62,7 @@ class UploadDurationAndErrorTest {
                 stopCommandId: RequestBody?,
                 durationSeconds: RequestBody,
                 stopReason: RequestBody
-            ): RecordingDto {
+            ): RecordingCreatedDto {
                 calls++
                 throw HttpException(Response.error<Any>(400, "{}".toResponseBody(null)))
             }

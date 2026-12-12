@@ -23,6 +23,7 @@ import tech.tequity.record.common.network.FcmTokenRequest
 import tech.tequity.record.common.network.HeartbeatRequest
 import tech.tequity.record.common.network.PairingCodeResponse
 import tech.tequity.record.common.network.PairingInfo
+import tech.tequity.record.common.network.RecordingCreatedDto
 import tech.tequity.record.common.network.RecordingDto
 import tech.tequity.record.common.network.RegisterRequest
 import tech.tequity.record.recorder.recording.MAX_RECORDING_DURATION_MS
@@ -73,7 +74,7 @@ private class FakeApiService : ApiService {
         stopCommandId: RequestBody?,
         durationSeconds: RequestBody,
         stopReason: RequestBody
-    ): RecordingDto = throw NotImplementedError("uploadRecording not used in these tests")
+    ): RecordingCreatedDto = throw NotImplementedError("uploadRecording not used in these tests")
 
     override suspend fun listRecordings(): List<RecordingDto> =
         throw NotImplementedError("listRecordings not used in these tests")
