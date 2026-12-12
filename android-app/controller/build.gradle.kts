@@ -34,7 +34,7 @@ android {
             // with your host machine's LAN IP (e.g. "http://192.168.1.20:3000") AND add that IP
             // to src/debug/res/xml/network_security_config.xml, which permits cleartext HTTP
             // (debug build only) just for the listed dev hosts.
-            buildConfigField("String", "BACKEND_BASE_URL", "\"http://10.0.2.2:3000\"")
+            buildConfigField("String", "BACKEND_BASE_URL", "\"http://172.20.10.3:3000\"")
         }
         release {
             isMinifyEnabled = false
