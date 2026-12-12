@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import tech.tequity.record.common.network.ApiClient
 import tech.tequity.record.common.network.ApiService
 import tech.tequity.record.common.network.HeartbeatRequest
+import tech.tequity.record.recorder.BuildConfig
 import tech.tequity.record.recorder.R
 import tech.tequity.record.recorder.pairing.AndroidTokenStore
 
@@ -22,12 +23,6 @@ private const val CHANNEL_ID = "remote_control"
 private const val NOTIFICATION_ID = 1001
 private const val HEARTBEAT_INTERVAL_MS = 30_000L
 private const val TAG = "RemoteControlService"
-
-/**
- * TODO(task-8): base URL and DI wiring will be finalized when the app is fully wired together;
- * this placeholder mirrors the one in [tech.tequity.record.recorder.MainActivity].
- */
-private const val BACKEND_BASE_URL = "https://record.tequity.tech/"
 
 /**
  * Builds the persistent, ongoing notification that is shown for the entire lifetime of
@@ -85,7 +80,7 @@ class RemoteControlForegroundService : Service() {
         }
 
         val tokenStore = AndroidTokenStore(applicationContext)
-        val apiService = ApiClient.create(BACKEND_BASE_URL) { tokenStore.get() }
+        val apiService = ApiClient.create(BuildConfig.BACKEND_BASE_URL) { tokenStore.get() }
 
         heartbeatScheduler.start {
             try {

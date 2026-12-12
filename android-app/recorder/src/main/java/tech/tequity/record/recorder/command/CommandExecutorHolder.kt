@@ -8,17 +8,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import tech.tequity.record.common.network.ApiClient
+import tech.tequity.record.recorder.BuildConfig
 import tech.tequity.record.recorder.pairing.AndroidTokenStore
 import tech.tequity.record.recorder.recording.RecordingManager
 import tech.tequity.record.recorder.recording.RecordingResult
 import tech.tequity.record.recorder.upload.RetryingRecordingUploader
-
-/**
- * TODO(task-8): base URL and DI wiring will be finalized when the app is fully wired together;
- * this placeholder mirrors the ones in [tech.tequity.record.recorder.MainActivity] and
- * [tech.tequity.record.recorder.service.RemoteControlForegroundService].
- */
-private const val BACKEND_BASE_URL = "https://record.tequity.tech/"
 
 /**
  * Lazily constructs and caches the single, real [CommandExecutor] used in production.
@@ -40,7 +34,7 @@ object CommandExecutorHolder {
 
     private fun build(appContext: Context): CommandExecutor {
         val tokenStore = AndroidTokenStore(appContext)
-        val api = ApiClient.create(BACKEND_BASE_URL) { tokenStore.get() }
+        val api = ApiClient.create(BuildConfig.BACKEND_BASE_URL) { tokenStore.get() }
 
         val autoStopScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         var executorRef: CommandExecutor? = null

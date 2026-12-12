@@ -16,9 +16,21 @@ android {
         versionName = "0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Production backend; overridden for the debug build type below.
+        buildConfigField("String", "BACKEND_BASE_URL", "\"https://record.tequity.tech/\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     buildTypes {
+        debug {
+            // 10.0.2.2 is the standard Android emulator alias for the host machine's localhost;
+            // 3000 matches the backend's default PORT (see backend/.env.example).
+            buildConfigField("String", "BACKEND_BASE_URL", "\"http://10.0.2.2:3000\"")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

@@ -28,9 +28,6 @@ import tech.tequity.record.recorder.service.RemoteControlForegroundService
  * Entry point screen for the recorder device: lets the user register the device and pair it
  * with a controller, rendering each [PairingUiState] as it changes, and lets the user grant the
  * microphone permission and toggle the remote-control foreground service on/off.
- *
- * TODO(task-8): base URL and DI wiring will be finalized when the app is fully wired together;
- * [BACKEND_BASE_URL] is a placeholder until then.
  */
 class MainActivity : ComponentActivity() {
 
@@ -71,7 +68,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val tokenStore = AndroidTokenStore(applicationContext)
-        val api = ApiClient.create(BACKEND_BASE_URL) { tokenStore.get() }
+        val api = ApiClient.create(BuildConfig.BACKEND_BASE_URL) { tokenStore.get() }
         viewModel = PairingViewModel(api, tokenStore)
 
         setContentView(buildLayout())
@@ -205,7 +202,4 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    companion object {
-        private const val BACKEND_BASE_URL = "https://record.tequity.tech/"
-    }
 }
