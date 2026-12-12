@@ -61,4 +61,7 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.kotlinx.coroutines.test)
+    // ApiContractTest inspects DTO properties' declared Kotlin nullability, which plain Java
+    // reflection can't see.
+    testImplementation(libs.kotlin.reflect)
 }
