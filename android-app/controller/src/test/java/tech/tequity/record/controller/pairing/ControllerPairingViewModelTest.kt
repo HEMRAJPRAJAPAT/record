@@ -1,0 +1,142 @@
+package tech.tequity.record.controller.pairing
+
+import kotlinx.coroutines.test.runTest
+import okhttp3.MultipartBody
+import okhttp3.RequestBody
+import okhttp3.ResponseBody
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import retrofit2.HttpException
+import retrofit2.Response
+import tech.tequity.record.common.network.ApiService
+import tech.tequity.record.common.network.ClaimPairingRequest
+import tech.tequity.record.common.network.CommandDto
+import tech.tequity.record.common.network.CommandUpdateRequest
+import tech.tequity.record.common.network.CreateCommandRequest
+import tech.tequity.record.common.network.DeviceRegistration
+import tech.tequity.record.common.network.FcmTokenRequest
+import tech.tequity.record.common.network.HeartbeatRequest
+import tech.tequity.record.common.network.PairingCodeResponse
+import tech.tequity.record.common.network.PairingInfo
+import tech.tequity.record.common.network.RecordingDto
+import tech.tequity.record.common.network.RegisterRequest
+
+/**
+ * Fake [ApiService] test double with controllable return values for the endpoints exercised by
+ * [ControllerPairingViewModel]. Every other endpoint is unused by these tests and throws if
+ * accidentally invoked. [claimHttpError] synthesizes an [HttpException] with the given status
+ * code, to exercise [ControllerPairingViewModel.claim]'s per-status error mapping.
+ */
+private class FakeApiService(
+    private val registerResult: DeviceRegistration = DeviceRegistration("device-default", "token-default"),
+    private val registerError: Throwable? = null,
+    private val claimResult: PairingInfo = PairingInfo("pairing-default", "active", "recorder-default"),
+    private val claimHttpError: Int? = null
+) : ApiService {
+
+    override suspend fun registerDevice(body: RegisterRequest): DeviceRegistration {
+        registerError?.let { throw it }
+        return registerResult
+    }
+
+    override suspend fun heartbeat(body: HeartbeatRequest): Response<Unit> =
+        throw NotImplementedError("heartbeat not used in these tests")
+
+    override suspend fun updateFcmToken(body: FcmTokenRequest): Response<Unit> =
+        throw NotImplementedError("updateFcmToken not used in these tests")
+
+    override suspend fun startPairing(): PairingCodeResponse =
+        throw NotImplementedError("startPairing not used in these tests")
+
+    override suspend fun claimPairing(body: ClaimPairingRequest): PairingInfo {
+        claimHttpError?.let { code ->
+            throw HttpException(
+                Response.error<Any>(
+                    code,
+                    ResponseBody.create(null, "")
+                )
+            )
+        }
+        return claimResult
+    }
+
+    override suspend fun getMyPairing(): PairingInfo =
+        throw NotImplementedError("getMyPairing not used in these tests")
+
+    override suspend fun createCommand(body: CreateCommandRequest): CommandDto =
+        throw NotImplementedError("createCommand not used in these tests")
+
+    override suspend fun updateCommand(id: String, body: CommandUpdateRequest): CommandDto =
+        throw NotImplementedError("updateCommand not used in these tests")
+
+    override suspend fun getCommand(id: String): CommandDto =
+        throw NotImplementedError("getCommand not used in these tests")
+
+    override suspend fun uploadRecording(
+        file: MultipartBody.Part,
+        startCommandId: RequestBody,
+        stopCommandId: RequestBody?,
+        durationSeconds: RequestBody,
+        stopReason: RequestBody
+    ): RecordingDto = throw NotImplementedError("uploadRecording not used in these tests")
+
+    override suspend fun listRecordings(): List<RecordingDto> =
+        throw NotImplementedError("listRecordings not used in these tests")
+
+    override suspend fun downloadRecording(id: String): Response<ResponseBody> =
+        throw NotImplementedError("downloadRecording not used in these tests")
+}
+
+/** In-memory [TokenStoreApi] test double. */
+private class FakeTokenStore : TokenStoreApi {
+    private var token: String? = null
+    override fun save(token: String) {
+        this.token = token
+    }
+    override fun get(): String? = token
+    override fun clear() {
+        token = null
+    }
+}
+
+class ControllerPairingViewModelTest {
+
+    private val fakeTokenStore = FakeTokenStore()
+
+    @Test
+    fun `register stores token and transitions to Registered`() = runTest {
+        val fakeApi = FakeApiService(registerResult = DeviceRegistration("dev-1", "tok-1"))
+        val vm = ControllerPairingViewModel(fakeApi, fakeTokenStore)
+        vm.register()
+        assertEquals(ControllerPairingUiState.Registered, vm.state.value)
+    }
+
+    @Test
+    fun `claim success transitions Registered to Paired with the recorder device id`() = runTest {
+        val fakeApi = FakeApiService(claimResult = PairingInfo("p-1", "active", "recorder-1"))
+        val vm = ControllerPairingViewModel(fakeApi, fakeTokenStore).apply { register() }
+        vm.claim("123456")
+        assertEquals(ControllerPairingUiState.Paired("recorder-1"), vm.state.value)
+    }
+
+    @Test
+    fun `claim with a wrong or expired code shows a specific error`() = runTest {
+        val fakeApi = FakeApiService(claimHttpError = 404)
+        val vm = ControllerPairingViewModel(fakeApi, fakeTokenStore).apply { register() }
+        vm.claim("000000")
+        val state = vm.state.value
+        assertTrue(state is ControllerPairingUiState.Error)
+        assertTrue((state as ControllerPairingUiState.Error).message.contains("invalid", ignoreCase = true))
+    }
+
+    @Test
+    fun `claim against an already-paired recorder shows a conflict-specific error`() = runTest {
+        val fakeApi = FakeApiService(claimHttpError = 409)
+        val vm = ControllerPairingViewModel(fakeApi, fakeTokenStore).apply { register() }
+        vm.claim("123456")
+        val state = vm.state.value
+        assertTrue(state is ControllerPairingUiState.Error)
+        assertTrue((state as ControllerPairingUiState.Error).message.contains("already paired", ignoreCase = true))
+    }
+}
