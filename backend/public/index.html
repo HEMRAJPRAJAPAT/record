@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Remote Recording — Control Panel</title>
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <h1>Remote Recording</h1>
+      <span id="deviceBadge" class="badge hidden"></span>
+    </header>
+
+    <main id="app">
+
+      <!-- Pairing section -->
+      <section id="pairingSection" class="card">
+        <h2>Device Pairing</h2>
+        <div id="pairingUnregistered" class="step">
+          <p>No device registered on this browser yet.</p>
+          <button id="registerBtn" class="btn primary">Register this control panel</button>
+        </div>
+        <div id="pairingEnterCode" class="step hidden">
+          <p>Enter the 6-digit code shown on the recorder phone:</p>
+          <div class="row">
+            <input id="codeInput" maxlength="6" inputmode="numeric" placeholder="123456" />
+            <button id="claimBtn" class="btn primary">Pair</button>
+          </div>
+        </div>
+        <div id="pairingPaired" class="step hidden">
+          <p>✅ Paired with recorder <code id="recorderId"></code></p>
+          <button id="unpairBtn" class="btn secondary small">Unpair</button>
+        </div>
+        <p id="pairingError" class="error hidden"></p>
+      </section>
+
+      <!-- Status / control section -->
+      <section id="statusSection" class="card hidden">
+        <h2>Recorder Status</h2>
+        <div class="status-row">
+          <span class="label">Connection:</span>
+          <span id="recorderOnline" class="pill unknown">unknown</span>
+        </div>
+        <div class="status-row">
+          <span class="label">Last command:</span>
+          <span id="lastCommandState" class="pill unknown">none yet</span>
+        </div>
+        <div class="status-row" id="lastErrorRow" style="display:none">
+          <span class="label">Last error:</span>
+          <span id="lastError" class="error-inline"></span>
+        </div>
+        <div class="row controls">
+          <button id="startBtn" class="btn success">Start Recording</button>
+          <button id="stopBtn" class="btn danger">Stop Recording</button>
+        </div>
+        <p id="liveIndicator" class="muted small"></p>
+      </section>
+
+      <!-- History section -->
+      <section id="historySection" class="card hidden">
+        <div class="row space-between">
+          <h2>Recording History</h2>
+          <button id="refreshHistoryBtn" class="btn secondary small">Refresh</button>
+        </div>
+        <p id="historyError" class="error hidden"></p>
+        <table id="historyTable" class="history-table">
+          <thead>
+            <tr><th>Started</th><th>Status</th><th>Duration</th><th>Stop reason</th><th></th></tr>
+          </thead>
+          <tbody id="historyBody"></tbody>
+        </table>
+        <p id="historyEmpty" class="muted small hidden">No recordings yet.</p>
+      </section>
+
+    </main>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

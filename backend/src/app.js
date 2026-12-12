@@ -1,4 +1,5 @@
 const express = require('express');
+const path = require('path');
 const devicesRouter = require('./routes/devices');
 const pairingsRouter = require('./routes/pairings');
 const commandsRouter = require('./routes/commands');
@@ -11,6 +12,11 @@ app.use(express.json());
 app.get('/health', (req, res) => {
   res.status(200).json({ status: 'ok' });
 });
+
+// Web control panel: a plain static HTML/JS page served at the site root.
+// It talks to the API below via same-origin fetch/WebSocket calls (relative
+// URLs), so no CORS configuration is needed.
+app.use(express.static(path.join(__dirname, '..', 'public')));
 
 app.use('/api/devices', devicesRouter);
 app.use('/api/pairings', pairingsRouter);
