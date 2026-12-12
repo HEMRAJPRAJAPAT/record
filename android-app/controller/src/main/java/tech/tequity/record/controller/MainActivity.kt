@@ -104,15 +104,22 @@ fun ControllerPairingScreen(
             }
 
             is ControllerPairingUiState.Error -> {
-                Text("Enter the pairing code shown on the recorder device.")
-                OutlinedTextField(
-                    value = code,
-                    onValueChange = { code = it },
-                    label = { Text("Pairing code") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Button(onClick = { onClaim(code) }, enabled = code.isNotBlank()) {
-                    Text("Pair")
+                if (state.fromRegistration) {
+                    Text("This device is not registered yet.")
+                    Button(onClick = onRegister) {
+                        Text("Register device")
+                    }
+                } else {
+                    Text("Enter the pairing code shown on the recorder device.")
+                    OutlinedTextField(
+                        value = code,
+                        onValueChange = { code = it },
+                        label = { Text("Pairing code") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(onClick = { onClaim(code) }, enabled = code.isNotBlank()) {
+                        Text("Pair")
+                    }
                 }
                 Text("Error: ${state.message}")
             }

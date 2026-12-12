@@ -30,10 +30,15 @@ import tech.tequity.record.common.network.RegisterRequest
  */
 private class FakeApiService(
     private val registerResult: DeviceRegistration = DeviceRegistration("device-default", "token-default"),
-    private val registerError: Throwable? = null,
+    private var registerError: Throwable? = null,
     private val claimResult: PairingInfo = PairingInfo("pairing-default", "active", "recorder-default"),
     private val claimHttpError: Int? = null
 ) : ApiService {
+
+    /** Clears a one-shot [registerError] so a subsequent [registerDevice] call can succeed. */
+    fun clearRegisterError() {
+        registerError = null
+    }
 
     override suspend fun registerDevice(body: RegisterRequest): DeviceRegistration {
         registerError?.let { throw it }
@@ -109,6 +114,26 @@ class ControllerPairingViewModelTest {
         val fakeApi = FakeApiService(registerResult = DeviceRegistration("dev-1", "tok-1"))
         val vm = ControllerPairingViewModel(fakeApi, fakeTokenStore)
         vm.register()
+        assertEquals(ControllerPairingUiState.Registered, vm.state.value)
+    }
+
+    @Test
+    fun `register failure transitions to a registration Error, and retrying register succeeds`() = runTest {
+        val fakeApi = FakeApiService(
+            registerResult = DeviceRegistration("dev-1", "tok-1"),
+            registerError = RuntimeException("network down")
+        )
+        val vm = ControllerPairingViewModel(fakeApi, fakeTokenStore)
+
+        vm.register()
+
+        val errorState = vm.state.value
+        assertTrue(errorState is ControllerPairingUiState.Error)
+        assertTrue((errorState as ControllerPairingUiState.Error).fromRegistration)
+
+        fakeApi.clearRegisterError()
+        vm.register()
+
         assertEquals(ControllerPairingUiState.Registered, vm.state.value)
     }
 

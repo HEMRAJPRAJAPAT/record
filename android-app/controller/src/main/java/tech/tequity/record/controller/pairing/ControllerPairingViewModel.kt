@@ -23,7 +23,13 @@ sealed class ControllerPairingUiState {
     object Registered : ControllerPairingUiState()
     object Claiming : ControllerPairingUiState()
     data class Paired(val recorderDeviceId: String) : ControllerPairingUiState()
-    data class Error(val message: String) : ControllerPairingUiState()
+
+    /**
+     * [fromRegistration] distinguishes a [register] failure (the UI should offer a way back to
+     * retry registration) from a [claim] failure (the UI should keep showing the pairing-code
+     * entry so the user can retry or correct the code).
+     */
+    data class Error(val message: String, val fromRegistration: Boolean = false) : ControllerPairingUiState()
 }
 
 private const val ROLE_CONTROLLER = "controller"
@@ -64,7 +70,10 @@ class ControllerPairingViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.value = ControllerPairingUiState.Error(e.message ?: "Registration failed")
+                _state.value = ControllerPairingUiState.Error(
+                    message = e.message ?: "Registration failed",
+                    fromRegistration = true
+                )
             }
         }
     }
