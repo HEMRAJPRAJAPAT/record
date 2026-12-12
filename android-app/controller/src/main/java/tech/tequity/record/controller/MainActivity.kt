@@ -227,7 +227,13 @@ fun DeviceStatusScreen(
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text(if (uiState.recorderOnline) "Recorder: online" else "Recorder: offline")
+        Text(
+            when (uiState.recorderOnline) {
+                true -> "Recorder: online"
+                false -> "Recorder: offline"
+                null -> "Recorder: status unknown"
+            }
+        )
 
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Button(onClick = onStart) {

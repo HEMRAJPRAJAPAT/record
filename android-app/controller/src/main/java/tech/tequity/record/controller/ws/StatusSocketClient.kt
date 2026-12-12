@@ -21,15 +21,34 @@ sealed class StatusEvent {
  *
  * Frames are JSON objects discriminated by a `type` field; unrecognized `type`s and malformed
  * (non-JSON) frames are silently ignored rather than crashing or invoking [StatusEvent] callbacks.
+ *
+ * Only the most recently [connect]ed socket is "current": callbacks from any other socket (one
+ * replaced by a later [connect], or one this client closed itself via [disconnect]) are dropped.
+ * In particular a client-initiated [disconnect] never fires `onDisconnected` - that callback
+ * means "the connection was lost", which drives the caller's polling/reconnect fallback, and must
+ * not fire when the caller itself asked to shut down. Reconnection is left to the caller (see
+ * [tech.tequity.record.controller.devicestatus.DeviceStatusViewModel]), which can simply call
+ * [connect] again.
  */
 open class StatusSocketClient(
     private val baseWsUrl: String,
     private val tokenProvider: () -> String?,
 ) {
     private val client = OkHttpClient()
+
     private var webSocket: WebSocket? = null
 
-    open fun connect(onEvent: (StatusEvent) -> Unit, onDisconnected: () -> Unit) {
+    // Identifies the current connection attempt. Each [connect] makes a fresh token *before*
+    // opening the socket (so even a callback racing the `newWebSocket` return is recognized), and
+    // [disconnect] clears it. Written on the caller's thread, read from OkHttp's listener threads.
+    @Volatile
+    private var currentConnection: Any? = null
+
+    open fun connect(
+        onEvent: (StatusEvent) -> Unit,
+        onDisconnected: () -> Unit,
+        onConnected: () -> Unit = {},
+    ) {
         // The backend's WS server (backend/src/ws/wsServer.js) reads the auth token only from a
         // `token` query parameter on the upgrade request, not from an Authorization header.
         val urlBuilder = baseWsUrl.toHttpUrl().newBuilder()
@@ -37,11 +56,23 @@ open class StatusSocketClient(
 
         val request = Request.Builder().url(urlBuilder.build()).build()
 
+        // Replacing a previous socket (e.g. a reconnect): detach it first so its own late
+        // callbacks are ignored, then close it.
+        disconnect()
+
+        val connection = Any()
+        currentConnection = connection
         webSocket = client.newWebSocket(
             request,
             object : WebSocketListener() {
+                private fun isCurrent() = currentConnection === connection
+
+                override fun onOpen(webSocket: WebSocket, response: Response) {
+                    if (isCurrent()) onConnected()
+                }
+
                 override fun onMessage(webSocket: WebSocket, text: String) {
-                    parseEvent(text)?.let(onEvent)
+                    if (isCurrent()) parseEvent(text)?.let(onEvent)
                 }
 
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -50,17 +81,23 @@ open class StatusSocketClient(
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                    onDisconnected()
+                    if (isCurrent()) onDisconnected()
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    onDisconnected()
+                    if (isCurrent()) onDisconnected()
                 }
             },
         )
     }
 
+    /**
+     * Closes the current socket. Deliberately does NOT fire the `onDisconnected` callback passed
+     * to [connect]: the socket is detached before it is closed, so its eventual `onClosed` is
+     * ignored.
+     */
     open fun disconnect() {
+        currentConnection = null
         webSocket?.close(NORMAL_CLOSURE_CODE, null)
         webSocket = null
     }

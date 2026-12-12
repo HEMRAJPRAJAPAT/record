@@ -8,6 +8,7 @@ import okhttp3.WebSocketListener
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,7 +70,6 @@ class StatusSocketClientTest {
         )
 
         client.disconnect()
-        awaitEvents(disconnectedLatch)
         server.shutdown()
     }
 
@@ -98,7 +98,6 @@ class StatusSocketClientTest {
         assertEquals(StatusEvent.CommandUpdated("c-1", "EXECUTED", null), events.first())
 
         client.disconnect()
-        awaitEvents(disconnectedLatch)
         server.shutdown()
     }
 
@@ -127,7 +126,6 @@ class StatusSocketClientTest {
         assertEquals(StatusEvent.RecordingCreated("r-1", "completed"), events.first())
 
         client.disconnect()
-        awaitEvents(disconnectedLatch)
         server.shutdown()
     }
 
@@ -154,7 +152,6 @@ class StatusSocketClientTest {
         assertEquals(StatusEvent.DeviceStatus(true), events.first())
 
         client.disconnect()
-        awaitEvents(disconnectedLatch)
         server.shutdown()
     }
 
@@ -188,7 +185,6 @@ class StatusSocketClientTest {
         assertEquals(listOf(StatusEvent.DeviceStatus(false)), events)
 
         client.disconnect()
-        awaitEvents(disconnectedLatch)
         server.shutdown()
     }
 
@@ -208,6 +204,79 @@ class StatusSocketClientTest {
 
         awaitEvents(disconnectedLatch)
 
+        server.shutdown()
+    }
+
+    @Test
+    fun `onConnected fires once the upgrade completes`() {
+        val server = MockWebServer()
+        val serverListener = CapturingServerListener()
+        server.enqueue(MockResponse().withWebSocketUpgrade(serverListener))
+        server.start()
+
+        val connectedLatch = CountDownLatch(1)
+        val client = StatusSocketClient(server.url("/ws").toString()) { "tok" }
+        client.connect(onEvent = {}, onDisconnected = {}, onConnected = { connectedLatch.countDown() })
+
+        awaitEvents(connectedLatch)
+
+        client.disconnect()
+        server.shutdown()
+    }
+
+    // Guards the final review's I1 finding: a client-initiated disconnect() used to fire
+    // onDisconnected (via OkHttp's onClosed), which DeviceStatusViewModel treats as a lost
+    // connection and answers by starting its polling fallback - leaking a poller on every visit
+    // to the status screen.
+    @Test
+    fun `a client-initiated disconnect does not fire onDisconnected`() {
+        val server = MockWebServer()
+        val serverListener = CapturingServerListener()
+        server.enqueue(MockResponse().withWebSocketUpgrade(serverListener))
+        server.start()
+
+        val disconnectedLatch = CountDownLatch(1)
+        val client = StatusSocketClient(server.url("/ws").toString()) { "tok" }
+        client.connect(onEvent = {}, onDisconnected = { disconnectedLatch.countDown() })
+        awaitEvents(serverListener.opened)
+
+        client.disconnect()
+
+        assertFalse(
+            "onDisconnected must not fire for a disconnect the client asked for",
+            disconnectedLatch.await(1, TimeUnit.SECONDS),
+        )
+        server.shutdown()
+    }
+
+    @Test
+    fun `connect can be called again after a drop to reconnect, and events flow on the new socket`() {
+        val server = MockWebServer()
+        val firstServer = CapturingServerListener()
+        val secondServer = CapturingServerListener()
+        server.enqueue(MockResponse().withWebSocketUpgrade(firstServer))
+        server.enqueue(MockResponse().withWebSocketUpgrade(secondServer))
+        server.start()
+
+        val events = mutableListOf<StatusEvent>()
+        val eventLatch = CountDownLatch(1)
+        val disconnectedLatch = CountDownLatch(1)
+        val client = StatusSocketClient(server.url("/ws").toString()) { "tok" }
+        val onEvent: (StatusEvent) -> Unit = { events.add(it); eventLatch.countDown() }
+        client.connect(onEvent = onEvent, onDisconnected = { disconnectedLatch.countDown() })
+        awaitEvents(firstServer.opened)
+
+        firstServer.serverSocket.close(1000, "bye")
+        awaitEvents(disconnectedLatch)
+
+        client.connect(onEvent = onEvent, onDisconnected = {})
+        awaitEvents(secondServer.opened)
+        secondServer.serverSocket.send("""{"type":"device.status","recorderOnline":true}""")
+        awaitEvents(eventLatch)
+
+        assertEquals(listOf(StatusEvent.DeviceStatus(true)), events)
+
+        client.disconnect()
         server.shutdown()
     }
 }
