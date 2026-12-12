@@ -46,9 +46,12 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.security.crypto)
 
-    implementation(libs.retrofit.core)
+    // Exposed as `api` because ApiService's public signatures reference retrofit2.Response
+    // and okhttp3 types (MultipartBody, RequestBody, ResponseBody); consumers that implement
+    // ApiService directly (e.g. recorder's test doubles) need these on their compile classpath.
+    api(libs.retrofit.core)
+    api(libs.okhttp.core)
     implementation(libs.retrofit.converter.gson)
-    implementation(libs.okhttp.core)
     implementation(libs.okhttp.logging.interceptor)
 
     implementation(libs.kotlinx.coroutines.core)

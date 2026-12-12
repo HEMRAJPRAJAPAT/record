@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Recorder</string>
+    <string name="pairing_state_unregistered">Device not registered yet.</string>
+    <string name="pairing_state_registered">Device registered. Ready to pair.</string>
+    <string name="pairing_state_awaiting_claim">Pairing code: %1$s. Enter this on the controller device.</string>
+    <string name="pairing_state_paired">Paired with controller %1$s.</string>
+    <string name="pairing_state_error">Something went wrong: %1$s</string>
+</resources>
