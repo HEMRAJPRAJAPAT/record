@@ -4,18 +4,28 @@ const fs = require('fs');
 // real Firebase credentials at module load time: the backend (and all
 // non-FCM tests) must be able to start without FIREBASE_SERVICE_ACCOUNT_PATH
 // set. Initialization is attempted only on the first real send.
-let app = null;
+//
+// Uses firebase-admin's modular imports (firebase-admin/app,
+// firebase-admin/messaging), NOT the old namespaced `admin.credential.cert` /
+// `admin.messaging()` API. That older surface was removed in firebase-admin
+// v12+: calling it on a real (non-mocked) install throws
+// "Cannot read properties of undefined" deep inside the SDK, a failure mode
+// that only ever showed up against the real library, since the test suite's
+// mock of the old shape let `jest.mock` paper over the real API having
+// moved — exactly the same class of bug as this project's earlier JSON
+// field-name mismatches, just one level lower (a dependency's own contract,
+// not ours). Confirmed against the real Firebase project before and after
+// this fix.
+let firebaseApp = null;
+let messagingClient = null;
 
-function getApp() {
-  if (app) {
-    return app;
+function getMessagingClient() {
+  if (messagingClient) {
+    return messagingClient;
   }
 
-  // require() is deferred to here (rather than hoisted to the top of the
-  // file) only as a stylistic mirror of the lazy-init intent; firebase-admin
-  // itself does no network I/O or credential loading at require() time, so
-  // this is mostly about keeping all FCM-specific setup in one place.
-  const admin = require('firebase-admin');
+  const { initializeApp, cert, getApps } = require('firebase-admin/app');
+  const { getMessaging } = require('firebase-admin/messaging');
 
   const serviceAccountPath = process.env.FIREBASE_SERVICE_ACCOUNT_PATH;
   if (!serviceAccountPath) {
@@ -26,14 +36,12 @@ function getApp() {
 
   const serviceAccount = JSON.parse(fs.readFileSync(serviceAccountPath, 'utf8'));
 
-  if (!admin.apps.length) {
-    admin.initializeApp({
-      credential: admin.credential.cert(serviceAccount),
-    });
-  }
+  firebaseApp = getApps().length
+    ? getApps()[0]
+    : initializeApp({ credential: cert(serviceAccount) });
 
-  app = admin;
-  return app;
+  messagingClient = getMessaging(firebaseApp);
+  return messagingClient;
 }
 
 /**
@@ -45,9 +53,9 @@ function getApp() {
  */
 async function sendCommand(fcmToken, payload) {
   try {
-    const admin = getApp();
+    const messaging = getMessagingClient();
 
-    await admin.messaging().send({
+    await messaging.send({
       token: fcmToken,
       data: {
         commandId: String(payload.commandId),

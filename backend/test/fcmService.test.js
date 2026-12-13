@@ -8,13 +8,19 @@ process.env.FIREBASE_SERVICE_ACCOUNT_PATH = path.join(
 
 const mockFirebaseSend = jest.fn();
 
-jest.mock('firebase-admin', () => ({
-  apps: [],
-  credential: {
-    cert: jest.fn(() => ({})),
-  },
-  initializeApp: jest.fn(),
-  messaging: jest.fn(() => ({
+// Mocks the REAL, current firebase-admin module shape (modular imports from
+// firebase-admin/app and firebase-admin/messaging), not the old namespaced
+// admin.credential.cert()/admin.messaging() surface that firebase-admin
+// removed in v12+. Mocking the wrong (old) shape is exactly what let a real
+// breakage ship undetected before — see the comment in fcmService.js.
+jest.mock('firebase-admin/app', () => ({
+  initializeApp: jest.fn(() => ({})),
+  cert: jest.fn(() => ({})),
+  getApps: jest.fn(() => []),
+}));
+
+jest.mock('firebase-admin/messaging', () => ({
+  getMessaging: jest.fn(() => ({
     send: mockFirebaseSend,
   })),
 }));
