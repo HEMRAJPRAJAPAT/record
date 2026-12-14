@@ -8,19 +8,19 @@
     <string name="pairing_state_error">Something went wrong: %1$s</string>
 
     <string name="remote_control_channel_name">Remote control</string>
-    <string name="remote_control_notification_title">Remote control on</string>
+    <string name="remote_control_notification_title">Mishora</string>
     <string name="remote_control_notification_text">Ready for remote recording.</string>
-    <string name="remote_control_notification_recording_title">Recording</string>
+    <string name="remote_control_notification_recording_title">Mishora</string>
     <string name="remote_control_notification_recording_text">Microphone is on and recording.</string>
     <string name="remote_control_toggle_enable">Enable remote control</string>
     <string name="remote_control_toggle_disable">Disable remote control</string>
     <string name="remote_control_permission_required">Microphone and notification permissions are required to enable remote control.</string>
-    <string name="remote_control_notifications_hidden">Notifications for this app are turned off or blocked. Remote control can only be enabled while its "remote control on" notification is visible. Turn notifications on in Settings, then try again.</string>
+    <string name="remote_control_notifications_hidden">Notifications for this app are turned off or blocked. Remote control can only be enabled while its "Mishora" notification is visible. Turn notifications on in Settings, then try again.</string>
     <string name="remote_control_open_notification_settings">Open notification settings</string>
 
     <string name="onboarding_title">Set up remote recording</string>
     <string name="onboarding_step_permissions_title">Step 1: Grant permissions</string>
-    <string name="onboarding_step_permissions_description">This app needs microphone access to record audio, and (on newer Android versions) notification access to show the required "remote control on" notification whenever recording is active.</string>
+    <string name="onboarding_step_permissions_description">This app needs microphone access to record audio, and (on newer Android versions) notification access to show the required "Mishora" notification whenever recording is active.</string>
     <string name="onboarding_grant_permissions">Grant permissions</string>
     <string name="onboarding_permissions_granted">Permissions granted.</string>
     <string name="onboarding_permissions_denied">Permissions were not granted. You can continue, but remote control will not work until they are.</string>
