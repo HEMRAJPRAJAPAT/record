@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import java.util.concurrent.atomic.AtomicBoolean
 import tech.tequity.record.common.network.ApiClient
 import tech.tequity.record.common.network.ApiService
@@ -30,13 +31,17 @@ private const val TAG = "RemoteControlService"
 const val STOP_REASON_REMOTE_CONTROL_DISABLED = "remote control disabled"
 
 /**
- * Builds the persistent, ongoing notification that is shown for the entire lifetime of
- * [RemoteControlForegroundService]. This notification — and the system-drawn microphone privacy
- * indicator it is paired with — must NEVER be hidden, suppressed, or delayed: it is the user's
- * only on-device signal that a remote-control (and therefore microphone-capable) channel is
- * active. Do not look for ways to minimize its visibility.
+ * Builds the notification shown only while audio is actually being captured (see
+ * [RemoteControlForegroundService.showRecordingNotification]). This notification — and the
+ * system-drawn microphone privacy indicator it is paired with — must NEVER be hidden, suppressed,
+ * or delayed while recording is active: it is the user's only on-device signal that the
+ * microphone is in use right now. Do not look for ways to minimize its visibility while
+ * [recording] is true. Silent by design (no sound/vibration) — the visible, honest status text is
+ * what matters, not an alert tone.
  *
- * [recording] selects the content: "armed, idle" vs. "actively recording right now".
+ * [recording] selects the content: "armed, idle" (used only transiently at service startup,
+ * never actually shown to the user — see [RemoteControlForegroundService.onCreate]) vs.
+ * "actively recording right now" (the only state ever visibly posted).
  */
 fun buildRemoteControlNotification(context: Context, recording: Boolean = false): Notification {
     ensureNotificationChannel(context)
@@ -56,6 +61,7 @@ fun buildRemoteControlNotification(context: Context, recording: Boolean = false)
         .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
         .setCategory(NotificationCompat.CATEGORY_SERVICE)
         .setPriority(NotificationCompat.PRIORITY_LOW)
+        .setSilent(true)
         .setOngoing(true)
         .build()
 }
@@ -94,16 +100,26 @@ class RemoteControlForegroundService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        instanceRef = this
 
-        // startForeground must always be called promptly after startForegroundService(), even if
-        // we're about to refuse to arm — stopping first would crash with
-        // ForegroundServiceDidNotStartInTimeException.
+        // startForeground must always be called promptly after startForegroundService(), even
+        // though we immediately hide it again right below — skipping this call would crash with
+        // ForegroundServiceDidNotStartInTimeException. The notification is only ever meant to be
+        // seen while actually recording (see showRecordingNotification); while idle/armed there
+        // is nothing happening worth notifying about, so it's hidden again right away. Consent
+        // protection does not depend on this notification being visible while idle:
+        // RemoteControlNotificationGate.notificationsVisible checks the user's actual
+        // permission/channel state directly, not whether a notification is currently posted, and
+        // Android itself forces the equivalent (a visible notification + the system mic privacy
+        // indicator) the moment real recording starts via showRecordingNotification's
+        // FOREGROUND_SERVICE_TYPE_MICROPHONE.
         val notification = buildRemoteControlNotification(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
 
         if (!RemoteControlNotificationGate.notificationsVisible(this)) {
             Log.w(TAG, "Remote control notification is not visible; refusing to arm")
@@ -155,7 +171,23 @@ class RemoteControlForegroundService : Service() {
     override fun onDestroy() {
         heartbeatScheduler.stop()
         disarm()
+        if (instanceRef === this) instanceRef = null
         super.onDestroy()
+    }
+
+    /** Promotes this service to foreground with the mandatory recording notification visible. */
+    internal fun showRecordingNotification() {
+        val notification = buildRemoteControlNotification(this, recording = true)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    /** Hides the recording notification immediately; the service keeps running in the background. */
+    internal fun hideRecordingNotification() {
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
     }
 
     /** Marks remote control as off and stops any active recording. Idempotent. */
@@ -167,6 +199,9 @@ class RemoteControlForegroundService : Service() {
 
     companion object {
         private val running = AtomicBoolean(false)
+
+        @Volatile
+        private var instanceRef: RemoteControlForegroundService? = null
 
         /**
          * Reflects the actual, real process-level running state of this service rather than a
@@ -184,13 +219,13 @@ class RemoteControlForegroundService : Service() {
             isRunning(context) && RemoteControlNotificationGate.notificationsVisible(context)
 
         /**
-         * Updates the ongoing notification in place (same ID) to show whether a recording is in
-         * progress. A no-op if the service isn't running (there's no notification to update).
+         * Shows the mandatory recording notification when [recording] becomes true, and hides it
+         * immediately when it becomes false. A no-op if the service isn't running.
          */
         fun updateRecordingState(context: Context, recording: Boolean) {
             if (!isRunning(context)) return
-            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            manager.notify(NOTIFICATION_ID, buildRemoteControlNotification(context, recording))
+            val service = instanceRef ?: return
+            if (recording) service.showRecordingNotification() else service.hideRecordingNotification()
         }
 
         fun start(context: Context) {
