@@ -75,7 +75,7 @@ smoke test, the `/claim` response was temporarily patched locally (not committed
 **Status: fixed.** The backend fix landed on this branch afterwards in commit `5a8fede`
 ("fix(backend): correct POST /api/pairings/claim field name to counterpartDeviceId"), so `/claim`
 now returns `counterpartDeviceId`, matching `/me` and `PairingInfo`. A structural contract test,
-`android-app/common/src/test/java/tech/tequity/record/common/network/ApiContractTest.kt`, now
+`android-app/common/src/test/java/com/mishora/common/network/ApiContractTest.kt`, now
 round-trips a real-backend-shaped `/claim` (and `/me`) body through the real `ApiClient`, and
 fails if any DTO property's JSON key is missing from a response, so this bug class is caught going
 forward.

@@ -30,9 +30,9 @@
 ### Task 1: Registration & pairing-code entry
 
 **Files:**
-- Create: `android-app/controller/src/main/java/tech/tequity/record/controller/MainActivity.kt`
-- Create: `android-app/controller/src/main/java/tech/tequity/record/controller/pairing/ControllerPairingViewModel.kt`
-- Test: `android-app/controller/src/test/java/tech/tequity/record/controller/pairing/ControllerPairingViewModelTest.kt`
+- Create: `android-app/controller/src/main/java/com/mishora/controller/MainActivity.kt`
+- Create: `android-app/controller/src/main/java/com/mishora/controller/pairing/ControllerPairingViewModel.kt`
+- Test: `android-app/controller/src/test/java/com/mishora/controller/pairing/ControllerPairingViewModelTest.kt`
 
 **Interfaces:**
 - Consumes (from `android-app/common`, as defined in the recorder app plan's Task 1): `ApiService.registerDevice`, `ApiService.claimPairing`, `TokenStore`.
@@ -116,8 +116,8 @@ git commit -m "feat(controller): add registration and pairing-code entry"
 ### Task 2: Live status via WebSocket
 
 **Files:**
-- Create: `android-app/controller/src/main/java/tech/tequity/record/controller/ws/StatusSocketClient.kt`
-- Test: `android-app/controller/src/test/java/tech/tequity/record/controller/ws/StatusSocketClientTest.kt`
+- Create: `android-app/controller/src/main/java/com/mishora/controller/ws/StatusSocketClient.kt`
+- Test: `android-app/controller/src/test/java/com/mishora/controller/ws/StatusSocketClientTest.kt`
 
 **Interfaces:**
 - Produces:
@@ -185,9 +185,9 @@ git commit -m "feat(controller): add WebSocket client for live status"
 ### Task 3: Device status & command sending (with polling fallback)
 
 **Files:**
-- Create: `android-app/controller/src/main/java/tech/tequity/record/controller/commands/CommandSender.kt`
-- Create: `android-app/controller/src/main/java/tech/tequity/record/controller/devicestatus/DeviceStatusViewModel.kt`
-- Test: `android-app/controller/src/test/java/tech/tequity/record/controller/devicestatus/DeviceStatusViewModelTest.kt`
+- Create: `android-app/controller/src/main/java/com/mishora/controller/commands/CommandSender.kt`
+- Create: `android-app/controller/src/main/java/com/mishora/controller/devicestatus/DeviceStatusViewModel.kt`
+- Test: `android-app/controller/src/test/java/com/mishora/controller/devicestatus/DeviceStatusViewModelTest.kt`
 
 **Interfaces:**
 - Consumes: `ApiService.createCommand`, `ApiService.getCommand` (`android-app/common`), `StatusSocketClient` (Task 2).
@@ -286,9 +286,9 @@ git commit -m "feat(controller): add command sending and live status with pollin
 ### Task 4: Recording history screen
 
 **Files:**
-- Create: `android-app/controller/src/main/java/tech/tequity/record/controller/history/RecordingHistoryViewModel.kt`
-- Create: `android-app/controller/src/main/java/tech/tequity/record/controller/history/RecordingHistoryScreen.kt`
-- Test: `android-app/controller/src/test/java/tech/tequity/record/controller/history/RecordingHistoryViewModelTest.kt`
+- Create: `android-app/controller/src/main/java/com/mishora/controller/history/RecordingHistoryViewModel.kt`
+- Create: `android-app/controller/src/main/java/com/mishora/controller/history/RecordingHistoryScreen.kt`
+- Test: `android-app/controller/src/test/java/com/mishora/controller/history/RecordingHistoryViewModelTest.kt`
 
 **Interfaces:**
 - Consumes: `ApiService.listRecordings` (`android-app/common`).
@@ -346,7 +346,7 @@ git commit -m "feat(controller): add recording history screen"
 ### Task 5: Main UI composition, navigation, & build verification
 
 **Files:**
-- Create: `android-app/controller/src/main/java/tech/tequity/record/controller/MainActivity.kt` (modify from Task 1: add `NavHost`)
+- Create: `android-app/controller/src/main/java/com/mishora/controller/MainActivity.kt` (modify from Task 1: add `NavHost`)
 - Modify: `android-app/controller/build.gradle.kts`
 - Modify: `android-app/controller/src/main/AndroidManifest.xml`
 

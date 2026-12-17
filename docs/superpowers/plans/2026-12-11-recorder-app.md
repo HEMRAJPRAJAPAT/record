@@ -35,11 +35,11 @@
 
 **Files:**
 - Create: `android-app/common/build.gradle.kts`
-- Create: `android-app/common/src/main/java/tech/tequity/record/common/network/ApiModels.kt`
-- Create: `android-app/common/src/main/java/tech/tequity/record/common/network/ApiService.kt`
-- Create: `android-app/common/src/main/java/tech/tequity/record/common/network/ApiClient.kt`
-- Create: `android-app/common/src/main/java/tech/tequity/record/common/auth/TokenStore.kt`
-- Test: `android-app/common/src/test/java/tech/tequity/record/common/network/ApiClientTest.kt`
+- Create: `android-app/common/src/main/java/com/mishora/common/network/ApiModels.kt`
+- Create: `android-app/common/src/main/java/com/mishora/common/network/ApiService.kt`
+- Create: `android-app/common/src/main/java/com/mishora/common/network/ApiClient.kt`
+- Create: `android-app/common/src/main/java/com/mishora/common/auth/TokenStore.kt`
+- Test: `android-app/common/src/test/java/com/mishora/common/network/ApiClientTest.kt`
 
 **Interfaces:**
 - Produces (exact names other tasks and the controller app plan depend on):
@@ -140,9 +140,9 @@ git commit -m "feat(common): add API client, models, and token store"
 ### Task 2: Registration & pairing flow (recorder)
 
 **Files:**
-- Create: `android-app/recorder/src/main/java/tech/tequity/record/recorder/MainActivity.kt`
-- Create: `android-app/recorder/src/main/java/tech/tequity/record/recorder/pairing/PairingViewModel.kt`
-- Test: `android-app/recorder/src/test/java/tech/tequity/record/recorder/pairing/PairingViewModelTest.kt`
+- Create: `android-app/recorder/src/main/java/com/mishora/recorder/MainActivity.kt`
+- Create: `android-app/recorder/src/main/java/com/mishora/recorder/pairing/PairingViewModel.kt`
+- Test: `android-app/recorder/src/test/java/com/mishora/recorder/pairing/PairingViewModelTest.kt`
 
 **Interfaces:**
 - Consumes: `ApiService` (Task 1): `registerDevice`, `startPairing`, `getMyPairing`; `TokenStore`.
@@ -213,11 +213,11 @@ git commit -m "feat(recorder): add registration and pairing flow"
 ### Task 3: Foreground "remote control enabled" service
 
 **Files:**
-- Create: `android-app/recorder/src/main/java/tech/tequity/record/recorder/service/RemoteControlForegroundService.kt`
-- Create: `android-app/recorder/src/main/java/tech/tequity/record/recorder/service/HeartbeatScheduler.kt`
+- Create: `android-app/recorder/src/main/java/com/mishora/recorder/service/RemoteControlForegroundService.kt`
+- Create: `android-app/recorder/src/main/java/com/mishora/recorder/service/HeartbeatScheduler.kt`
 - Modify: `android-app/recorder/src/main/java/.../MainActivity.kt` (add RECORD_AUDIO permission request + enable/disable toggle)
-- Test: `android-app/recorder/src/test/java/tech/tequity/record/recorder/service/HeartbeatSchedulerTest.kt`
-- Test: `android-app/recorder/src/test/java/tech/tequity/record/recorder/service/NotificationBuilderTest.kt` (Robolectric)
+- Test: `android-app/recorder/src/test/java/com/mishora/recorder/service/HeartbeatSchedulerTest.kt`
+- Test: `android-app/recorder/src/test/java/com/mishora/recorder/service/NotificationBuilderTest.kt` (Robolectric)
 
 **Interfaces:**
 - Consumes: `ApiService.heartbeat` (Task 1).
@@ -296,9 +296,9 @@ git commit -m "feat(recorder): add remote-control foreground service and heartbe
 ### Task 4: FCM receiver & command deduplication
 
 **Files:**
-- Create: `android-app/recorder/src/main/java/tech/tequity/record/recorder/fcm/RecorderFcmService.kt`
-- Create: `android-app/recorder/src/main/java/tech/tequity/record/recorder/command/CommandDeduplicator.kt`
-- Test: `android-app/recorder/src/test/java/tech/tequity/record/recorder/command/CommandDeduplicatorTest.kt`
+- Create: `android-app/recorder/src/main/java/com/mishora/recorder/fcm/RecorderFcmService.kt`
+- Create: `android-app/recorder/src/main/java/com/mishora/recorder/command/CommandDeduplicator.kt`
+- Test: `android-app/recorder/src/test/java/com/mishora/recorder/command/CommandDeduplicatorTest.kt`
 
 **Interfaces:**
 - Produces:
@@ -352,10 +352,10 @@ git commit -m "feat(recorder): receive FCM commands with deduplication"
 ### Task 5: Recording lifecycle (start/stop/auto-stop)
 
 **Files:**
-- Create: `android-app/recorder/src/main/java/tech/tequity/record/recorder/recording/RecordingManager.kt`
-- Create: `android-app/recorder/src/main/java/tech/tequity/record/recorder/command/CommandExecutor.kt`
-- Test: `android-app/recorder/src/test/java/tech/tequity/record/recorder/recording/RecordingManagerTest.kt`
-- Test: `android-app/recorder/src/test/java/tech/tequity/record/recorder/command/CommandExecutorTest.kt`
+- Create: `android-app/recorder/src/main/java/com/mishora/recorder/recording/RecordingManager.kt`
+- Create: `android-app/recorder/src/main/java/com/mishora/recorder/command/CommandExecutor.kt`
+- Test: `android-app/recorder/src/test/java/com/mishora/recorder/recording/RecordingManagerTest.kt`
+- Test: `android-app/recorder/src/test/java/com/mishora/recorder/command/CommandExecutorTest.kt`
 
 **Interfaces:**
 - Consumes: `ApiService.updateCommand` (Task 1), `CommandDto`.
@@ -457,9 +457,9 @@ git commit -m "feat(recorder): add recording lifecycle with 2-hour auto-stop"
 ### Task 6: Recording upload with retry
 
 **Files:**
-- Create: `android-app/recorder/src/main/java/tech/tequity/record/recorder/upload/RecordingUploader.kt`
-- Create: `android-app/recorder/src/main/java/tech/tequity/record/recorder/upload/BackoffPolicy.kt`
-- Test: `android-app/recorder/src/test/java/tech/tequity/record/recorder/upload/RecordingUploaderTest.kt`
+- Create: `android-app/recorder/src/main/java/com/mishora/recorder/upload/RecordingUploader.kt`
+- Create: `android-app/recorder/src/main/java/com/mishora/recorder/upload/BackoffPolicy.kt`
+- Test: `android-app/recorder/src/test/java/com/mishora/recorder/upload/RecordingUploaderTest.kt`
 
 **Interfaces:**
 - Consumes: `ApiService.uploadRecording` (Task 1).
@@ -522,10 +522,10 @@ git commit -m "feat(recorder): add recording upload with retry backoff"
 ### Task 7: Permission & battery-optimization onboarding
 
 **Files:**
-- Create: `android-app/recorder/src/main/java/tech/tequity/record/recorder/onboarding/BatteryOptimizationHelper.kt`
-- Create: `android-app/recorder/src/main/java/tech/tequity/record/recorder/onboarding/OnboardingActivity.kt`
+- Create: `android-app/recorder/src/main/java/com/mishora/recorder/onboarding/BatteryOptimizationHelper.kt`
+- Create: `android-app/recorder/src/main/java/com/mishora/recorder/onboarding/OnboardingActivity.kt`
 - Create: `docs/oem-battery-settings.md`
-- Test: `android-app/recorder/src/test/java/tech/tequity/record/recorder/onboarding/BatteryOptimizationHelperTest.kt` (Robolectric)
+- Test: `android-app/recorder/src/test/java/com/mishora/recorder/onboarding/BatteryOptimizationHelperTest.kt` (Robolectric)
 
 **Interfaces:**
 - Produces:
