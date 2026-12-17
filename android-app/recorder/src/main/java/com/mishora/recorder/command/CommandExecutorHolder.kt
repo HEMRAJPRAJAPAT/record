@@ -4,7 +4,7 @@ import android.content.Context
 import android.media.MediaRecorder
 import androidx.annotation.VisibleForTesting
 import java.io.File
-import tech.tequity.record.common.network.ApiClient
+import com.mishora.common.network.ApiClient
 import com.mishora.recorder.BuildConfig
 import com.mishora.recorder.pairing.AndroidTokenStore
 import com.mishora.recorder.recording.RecordingManager

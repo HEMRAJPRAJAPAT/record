@@ -7,7 +7,7 @@ import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
-import tech.tequity.record.common.network.ApiService
+import com.mishora.common.network.ApiService
 import com.mishora.recorder.recording.MAX_RECORDING_DURATION_SECONDS
 import com.mishora.recorder.recording.RecordingResult
 

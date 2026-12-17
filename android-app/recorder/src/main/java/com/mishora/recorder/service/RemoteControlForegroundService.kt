@@ -13,9 +13,9 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import java.util.concurrent.atomic.AtomicBoolean
-import tech.tequity.record.common.network.ApiClient
-import tech.tequity.record.common.network.ApiService
-import tech.tequity.record.common.network.HeartbeatRequest
+import com.mishora.common.network.ApiClient
+import com.mishora.common.network.ApiService
+import com.mishora.common.network.HeartbeatRequest
 import com.mishora.recorder.BuildConfig
 import com.mishora.recorder.R
 import com.mishora.recorder.command.CommandExecutorHolder

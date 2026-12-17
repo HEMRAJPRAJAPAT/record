@@ -1,7 +1,7 @@
 package com.mishora.recorder.pairing
 
 import android.content.Context
-import tech.tequity.record.common.auth.TokenStore
+import com.mishora.common.auth.TokenStore
 
 /**
  * Production [TokenStoreApi] implementation, delegating to the shared, encrypted

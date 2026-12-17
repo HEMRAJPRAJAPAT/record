@@ -4,8 +4,8 @@ import android.util.Log
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
-import tech.tequity.record.common.network.ApiService
-import tech.tequity.record.common.network.CommandUpdateRequest
+import com.mishora.common.network.ApiService
+import com.mishora.common.network.CommandUpdateRequest
 import com.mishora.recorder.recording.RecordingManager
 import com.mishora.recorder.recording.RecordingResult
 import com.mishora.recorder.upload.RecordingUploader

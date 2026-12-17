@@ -10,8 +10,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import tech.tequity.record.common.network.ApiService
-import tech.tequity.record.common.network.FcmTokenRequest
+import com.mishora.common.network.ApiService
+import com.mishora.common.network.FcmTokenRequest
 import com.mishora.recorder.recording.RecordingManager
 import com.mishora.recorder.recording.RecordingResult
 

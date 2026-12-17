@@ -7,20 +7,20 @@ import okhttp3.ResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import retrofit2.Response
-import tech.tequity.record.common.network.ApiService
-import tech.tequity.record.common.network.ClaimPairingRequest
-import tech.tequity.record.common.network.CommandCreatedDto
-import tech.tequity.record.common.network.CommandDto
-import tech.tequity.record.common.network.CommandUpdateRequest
-import tech.tequity.record.common.network.CreateCommandRequest
-import tech.tequity.record.common.network.DeviceRegistration
-import tech.tequity.record.common.network.FcmTokenRequest
-import tech.tequity.record.common.network.HeartbeatRequest
-import tech.tequity.record.common.network.PairingCodeResponse
-import tech.tequity.record.common.network.PairingInfo
-import tech.tequity.record.common.network.RecordingCreatedDto
-import tech.tequity.record.common.network.RecordingDto
-import tech.tequity.record.common.network.RegisterRequest
+import com.mishora.common.network.ApiService
+import com.mishora.common.network.ClaimPairingRequest
+import com.mishora.common.network.CommandCreatedDto
+import com.mishora.common.network.CommandDto
+import com.mishora.common.network.CommandUpdateRequest
+import com.mishora.common.network.CreateCommandRequest
+import com.mishora.common.network.DeviceRegistration
+import com.mishora.common.network.FcmTokenRequest
+import com.mishora.common.network.HeartbeatRequest
+import com.mishora.common.network.PairingCodeResponse
+import com.mishora.common.network.PairingInfo
+import com.mishora.common.network.RecordingCreatedDto
+import com.mishora.common.network.RecordingDto
+import com.mishora.common.network.RegisterRequest
 
 /**
  * Fake [ApiService] test double with controllable return values for the endpoints

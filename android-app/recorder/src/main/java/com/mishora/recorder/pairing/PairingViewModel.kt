@@ -14,9 +14,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
-import tech.tequity.record.common.network.ApiService
-import tech.tequity.record.common.network.FcmTokenRequest
-import tech.tequity.record.common.network.RegisterRequest
+import com.mishora.common.network.ApiService
+import com.mishora.common.network.FcmTokenRequest
+import com.mishora.common.network.RegisterRequest
 
 /**
  * UI state for the recorder device's registration and pairing flow.

@@ -20,7 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
-import tech.tequity.record.common.network.ApiClient
+import com.mishora.common.network.ApiClient
 import com.mishora.recorder.fcm.currentFcmToken
 import com.mishora.recorder.onboarding.OnboardingActivity
 import com.mishora.recorder.pairing.AndroidTokenStore

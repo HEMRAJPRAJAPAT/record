@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "tech.tequity.record.common"
+    namespace = "com.mishora.common"
     compileSdk = 34
 
     defaultConfig {

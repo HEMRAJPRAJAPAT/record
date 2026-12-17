@@ -11,8 +11,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 import retrofit2.HttpException
 import retrofit2.Response
-import tech.tequity.record.common.network.ApiService
-import tech.tequity.record.common.network.RecordingCreatedDto
+import com.mishora.common.network.ApiService
+import com.mishora.common.network.RecordingCreatedDto
 import com.mishora.recorder.recording.MAX_RECORDING_DURATION_MS
 import com.mishora.recorder.recording.MAX_RECORDING_DURATION_SECONDS
 import com.mishora.recorder.recording.RecordingResult

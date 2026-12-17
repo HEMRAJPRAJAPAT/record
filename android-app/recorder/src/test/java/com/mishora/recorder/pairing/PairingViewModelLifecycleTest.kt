@@ -10,11 +10,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import retrofit2.HttpException
 import retrofit2.Response
-import tech.tequity.record.common.network.ApiService
-import tech.tequity.record.common.network.DeviceRegistration
-import tech.tequity.record.common.network.PairingCodeResponse
-import tech.tequity.record.common.network.PairingInfo
-import tech.tequity.record.common.network.RegisterRequest
+import com.mishora.common.network.ApiService
+import com.mishora.common.network.DeviceRegistration
+import com.mishora.common.network.PairingCodeResponse
+import com.mishora.common.network.PairingInfo
+import com.mishora.common.network.RegisterRequest
 import com.mishora.recorder.testutil.RecordingFakeApi
 
 private class InMemoryTokenStore(private var token: String? = null) : TokenStoreApi {
