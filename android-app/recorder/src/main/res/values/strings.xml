@@ -11,7 +11,7 @@
     <string name="remote_control_notification_title">Mishora</string>
     <string name="remote_control_notification_text">Ready for remote recording.</string>
     <string name="remote_control_notification_recording_title">Mishora</string>
-    <string name="remote_control_notification_recording_text">Microphone is on and recording.</string>
+    <string name="remote_control_notification_recording_text">Recording in progress.</string>
     <string name="remote_control_toggle_enable">Enable remote control</string>
     <string name="remote_control_toggle_disable">Disable remote control</string>
     <string name="remote_control_permission_required">Microphone and notification permissions are required to enable remote control.</string>

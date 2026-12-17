@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "tech.tequity.record.recorder"
+    namespace = "com.mishora.recorder"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "tech.tequity.record.recorder"
+        applicationId = "com.mishora.recorder"
         minSdk = 26
         targetSdk = 34
         versionCode = 1
