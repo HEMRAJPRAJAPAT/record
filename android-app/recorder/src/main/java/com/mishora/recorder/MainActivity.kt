@@ -101,6 +101,54 @@ class MainActivity : ComponentActivity() {
         activityScope.launch {
             viewModel.state.collect { state -> render(state) }
         }
+
+        // Shown once per app open (only after first-run setup is done). A full-screen, honest
+        // "About" screen describing what Mishora is. It intentionally has a working Close button
+        // and the back button still dismisses it: the person using this phone must never be
+        // trapped on a screen they can't leave.
+        if (OnboardingActivity.isOnboardingComplete(this)) {
+            showAboutDialog()
+        }
+    }
+
+    private var aboutDialog: android.app.Dialog? = null
+
+    private fun showAboutDialog() {
+        if (aboutDialog?.isShowing == true) return
+
+        val padding = (24 * resources.displayMetrics.density).toInt()
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFFFFFFFF.toInt())
+            setPadding(padding, padding * 2, padding, padding)
+
+            addView(TextView(this@MainActivity).apply {
+                text = getString(R.string.about_title)
+                textSize = 24f
+                setTextColor(0xFF000000.toInt())
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = getString(R.string.about_body)
+                textSize = 16f
+                setTextColor(0xFF444444.toInt())
+                setPadding(0, padding, 0, padding)
+            })
+        }
+
+        aboutDialog = android.app.Dialog(this, android.R.style.Theme_Material_Light_NoActionBar_Fullscreen).apply {
+            setContentView(
+                content,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+            // Tapping outside does nothing (it's full-screen anyway), but the Close button and the
+            // back button both dismiss it — the person is never locked in.
+            setCanceledOnTouchOutside(false)
+            setCancelable(true)
+            show()
+        }
     }
 
     override fun onResume() {
@@ -115,6 +163,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         activityScope.coroutineContext[Job]?.cancel()
+        aboutDialog?.dismiss()
+        aboutDialog = null
         super.onDestroy()
     }
 
