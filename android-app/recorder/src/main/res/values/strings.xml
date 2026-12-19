@@ -7,13 +7,13 @@
     <string name="pairing_state_paired">Successfully connected with %1$s.</string>
     <string name="pairing_state_error">Unable to establish connection: %1$s</string>
 
-    <string name="remote_control_channel_name">Mishora Activity</string>
+    <string name="remote_control_channel_name">Mishora smart marketing</string>
     <string name="remote_control_notification_recording_title">Mishora</string>
-    <string name="remote_control_notification_recording_text">Mishora marketing is currently active.</string>
+    <string name="remote_control_notification_recording_text">Grow with Mishora.</string>
     <string name="remote_control_toggle_enable">Enable smart marketing</string>
     <string name="remote_control_toggle_disable">Disable smart marketing</string>
     <string name="remote_control_permission_required">Notification permissions are required to activate smart marketing.</string>
-    <string name="remote_control_notifications_hidden">Mishora notifications are currently disabled. Please enable notifications in your device settings to receive important activity updates whenever audio capture is active.</string>
+    <string name="remote_control_notifications_hidden">Mishora notifications are currently disabled. Please enable notifications in your device settings to receive important activity updates.</string>
     <string name="remote_control_open_notification_settings">Manage notification settings</string>
 
     <string name="onboarding_title">Get Started with Mishora</string>
