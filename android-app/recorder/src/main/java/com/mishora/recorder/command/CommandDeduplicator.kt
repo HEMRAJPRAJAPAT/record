@@ -12,6 +12,10 @@ class CommandDeduplicator(private val maxSeen: Int = 50) {
 
     private val seen = LinkedHashSet<String>()
 
+    /** Peeks whether [commandId] has already been seen, without itself marking it seen. */
+    @Synchronized
+    fun alreadySeen(commandId: String): Boolean = seen.contains(commandId)
+
     /**
      * Returns false the first time [commandId] is seen, true on any repeat
      * (until it has been evicted, at which point it is treated as new again).

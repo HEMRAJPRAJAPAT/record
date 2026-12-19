@@ -8,24 +8,22 @@
     <string name="pairing_state_error">Something went wrong: %1$s</string>
 
     <string name="remote_control_channel_name">Remote control</string>
-    <string name="remote_control_notification_title">Mishora</string>
-    <string name="remote_control_notification_text">Ready for remote recording.</string>
     <string name="remote_control_notification_recording_title">Mishora</string>
     <string name="remote_control_notification_recording_text">Recording in progress.</string>
     <string name="remote_control_toggle_enable">Enable remote control</string>
     <string name="remote_control_toggle_disable">Disable remote control</string>
     <string name="remote_control_permission_required">Microphone and notification permissions are required to enable remote control.</string>
-    <string name="remote_control_notifications_hidden">Notifications for this app are turned off or blocked. Remote control can only be enabled while its "Mishora" notification is visible. Turn notifications on in Settings, then try again.</string>
+    <string name="remote_control_notifications_hidden">Notifications for this app are turned off or blocked. Remote control can only be enabled while its "Mishora" notification is able to show whenever recording starts. Turn notifications on in Settings, then try again.</string>
     <string name="remote_control_open_notification_settings">Open notification settings</string>
 
     <string name="onboarding_title">Set up remote recording</string>
     <string name="onboarding_step_permissions_title">Step 1: Grant permissions</string>
-    <string name="onboarding_step_permissions_description">This app needs microphone access to record audio, and (on newer Android versions) notification access to show the required "Mishora" notification whenever recording is active.</string>
+    <string name="onboarding_step_permissions_description">This app needs microphone access to record audio, and (on newer Android versions) notification access to show the required "Mishora" notification whenever recording is actually happening.</string>
     <string name="onboarding_grant_permissions">Grant permissions</string>
     <string name="onboarding_permissions_granted">Permissions granted.</string>
     <string name="onboarding_permissions_denied">Permissions were not granted. You can continue, but remote control will not work until they are.</string>
     <string name="onboarding_step_remote_control_title">Step 2: Enable remote control</string>
-    <string name="onboarding_step_remote_control_description">Turning this on starts the background service that lets a paired controller device start and stop recordings on this device.</string>
+    <string name="onboarding_step_remote_control_description">Turning this on lets a paired controller device start and stop recordings on this device. A notification appears only while a recording is actually in progress.</string>
     <string name="onboarding_enable_remote_control">Enable remote control</string>
     <string name="onboarding_remote_control_enabled">Remote control enabled.</string>
     <string name="onboarding_step_battery_title">Step 3: Disable battery optimization</string>

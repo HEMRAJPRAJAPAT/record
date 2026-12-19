@@ -26,8 +26,10 @@ import com.mishora.recorder.onboarding.OnboardingActivity
 import com.mishora.recorder.pairing.AndroidTokenStore
 import com.mishora.recorder.pairing.PairingUiState
 import com.mishora.recorder.pairing.PairingViewModel
-import com.mishora.recorder.service.RemoteControlForegroundService
+import com.mishora.recorder.command.CommandExecutorHolder
 import com.mishora.recorder.service.RemoteControlNotificationGate
+import com.mishora.recorder.service.RemoteControlPreference
+import com.mishora.recorder.service.STOP_REASON_REMOTE_CONTROL_DISABLED
 
 /**
  * Entry point screen for the recorder device: lets the user register the device and pair it
@@ -58,7 +60,7 @@ class MainActivity : ComponentActivity() {
     private val requestRemoteControlPermissions =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
             if (canArmRemoteControl()) {
-                RemoteControlForegroundService.start(this)
+                RemoteControlPreference.setEnabled(this, true)
             }
             renderRemoteControlToggle()
         }
@@ -117,14 +119,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun onRemoteControlToggleClicked() {
-        if (RemoteControlForegroundService.isRunning(this)) {
-            RemoteControlForegroundService.stop(this)
+        if (RemoteControlPreference.isEnabled(this)) {
+            RemoteControlPreference.setEnabled(this, false)
+            // If a recording is in progress right now, stop it, upload what was captured, and
+            // (via RecordingManager's onRecordingStateChanged callback) stop the service and its
+            // notification. A no-op when nothing is recording.
+            CommandExecutorHolder.onRemoteControlDisarmed(STOP_REASON_REMOTE_CONTROL_DISABLED)
             renderRemoteControlToggle()
             return
         }
 
         if (canArmRemoteControl()) {
-            RemoteControlForegroundService.start(this)
+            RemoteControlPreference.setEnabled(this, true)
             renderRemoteControlToggle()
         } else if (!hasRecordAudioPermission() || !hasPostNotificationsPermission()) {
             requestRemoteControlPermissions.launch(requiredRuntimePermissions())
@@ -163,13 +169,13 @@ class MainActivity : ComponentActivity() {
                 PackageManager.PERMISSION_GRANTED
 
     private fun renderRemoteControlToggle() {
-        val running = RemoteControlForegroundService.isRunning(this)
+        val enabled = RemoteControlPreference.isEnabled(this)
         val notificationsVisible = RemoteControlNotificationGate.notificationsVisible(this)
         remoteControlToggleButton.text = getString(
-            if (running) R.string.remote_control_toggle_disable else R.string.remote_control_toggle_enable
+            if (enabled) R.string.remote_control_toggle_disable else R.string.remote_control_toggle_enable
         )
         remoteControlStatusText.text = when {
-            !running && !hasRecordAudioPermission() ->
+            !enabled && !hasRecordAudioPermission() ->
                 getString(R.string.remote_control_permission_required)
             !notificationsVisible -> getString(R.string.remote_control_notifications_hidden)
             else -> ""

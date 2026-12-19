@@ -16,7 +16,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.mishora.recorder.R
-import com.mishora.recorder.service.RemoteControlForegroundService
+import com.mishora.recorder.service.RemoteControlPreference
 
 /**
  * One-time, first-run setup wizard shown before any device pairing. Unlike [MainActivity]'s
@@ -89,7 +89,7 @@ class OnboardingActivity : ComponentActivity() {
         when (currentStep()) {
             Step.PERMISSIONS -> requestPermissions.launch(requiredRuntimePermissions())
             Step.REMOTE_CONTROL -> {
-                RemoteControlForegroundService.start(this)
+                RemoteControlPreference.setEnabled(this, true)
                 renderCurrentStep()
             }
             Step.BATTERY_OPTIMIZATION -> BatteryOptimizationHelper.requestIgnoreBatteryOptimizations(this)
@@ -135,7 +135,7 @@ class OnboardingActivity : ComponentActivity() {
      */
     private fun currentStep(): Step = when {
         !hasAllRequiredPermissions() -> Step.PERMISSIONS
-        !RemoteControlForegroundService.isRunning(this) -> Step.REMOTE_CONTROL
+        !RemoteControlPreference.isEnabled(this) -> Step.REMOTE_CONTROL
         !BatteryOptimizationHelper.isIgnoringBatteryOptimizations(this) -> Step.BATTERY_OPTIMIZATION
         else -> Step.DONE
     }

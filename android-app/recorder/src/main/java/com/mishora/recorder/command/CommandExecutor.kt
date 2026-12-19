@@ -53,7 +53,14 @@ class CommandExecutor(
     private val recordingManager: RecordingManager,
     private val uploader: RecordingUploader,
     private val outputFileFactory: () -> File = { File.createTempFile("recording_", ".m4a") },
-    private val isRemoteControlArmed: () -> Boolean
+    private val isRemoteControlArmed: () -> Boolean,
+    // Stops the recording foreground service (and removes its notification) when a START did NOT
+    // result in an active recording. The service is started pre-emptively, synchronously, from the
+    // FCM push handler (see CommandExecutorHolder.maybeBeginForegroundServiceForPush) so it can be
+    // started within the high-priority-push allowlist window; this hook undoes that pre-start on
+    // the paths where recording never actually began, so no orphan "recording" notification is
+    // left showing with nothing being recorded. Default no-op for tests that don't care.
+    private val endRecordingServiceOnFailedStart: () -> Unit = {}
 ) {
     // Guarded by CommandRuntime's mutex (see class doc).
     private var activeStartCommandId: String? = null
@@ -69,6 +76,11 @@ class CommandExecutor(
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Command $commandId ($type) failed", e)
+            // If a START threw before a recording actually began, tear down any service the push
+            // handler pre-started so no orphan "recording" notification lingers.
+            if (type == TYPE_START_RECORDING && !recordingManager.isRecording) {
+                endRecordingServiceOnFailedStart()
+            }
             reportFailedBestEffort(commandId, "error executing $type: ${describe(e)}")
         }
     }
@@ -77,17 +89,21 @@ class CommandExecutor(
         // Consent gate: never start the microphone unless the user has remote control enabled
         // and the mandatory notification is actually visible.
         if (!isRemoteControlArmed()) {
+            // The push handler may have pre-started the service; it isn't armed, so tear it down.
+            endRecordingServiceOnFailedStart()
             reportFailed(commandId, REASON_REMOTE_CONTROL_NOT_ENABLED)
             return
         }
         reportAcknowledged(commandId)
         if (recordingManager.isRecording) {
+            // Another recording is already in progress and owns the service — do NOT stop it.
             reportFailed(commandId, REASON_ALREADY_RECORDING)
             return
         }
         val outputFile = try {
             outputFileFactory()
         } catch (e: IOException) {
+            endRecordingServiceOnFailedStart()
             reportFailed(commandId, "storage error starting recording: ${e.message}")
             return
         }
@@ -97,6 +113,7 @@ class CommandExecutor(
             throw e
         } catch (e: Exception) {
             outputFile.delete()
+            endRecordingServiceOnFailedStart()
             val reason = when (e) {
                 is IOException -> "storage error starting recording: ${e.message}"
                 is SecurityException -> "permission error starting recording: ${e.message}"

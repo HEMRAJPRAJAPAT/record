@@ -24,6 +24,9 @@ class RecorderFcmService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         val commandId = message.data["commandId"] ?: return
         val type = message.data["type"] ?: return
+        // Must run synchronously here, before any async dispatch, so the microphone foreground
+        // service is started within the high-priority-push allowlist window (see its doc).
+        CommandExecutorHolder.maybeBeginForegroundServiceForPush(applicationContext, commandId, type)
         CommandExecutorHolder.get(applicationContext).dispatch(commandId, type)
     }
 

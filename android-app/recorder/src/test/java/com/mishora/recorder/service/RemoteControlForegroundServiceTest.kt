@@ -33,9 +33,11 @@ import com.mishora.recorder.testutil.RecordingFakeApi
 import com.mishora.recorder.upload.RecordingUploader
 
 /**
- * Verifies [RemoteControlForegroundService]'s running state, its notification-visibility arming
- * rules (I1), that tearing it down stops any active recording (C4), its non-sticky restart
- * policy (I6) and its idle-vs-recording notification content (I7).
+ * Verifies [RemoteControlForegroundService]'s lifecycle: it exists only while a recording is
+ * actually in progress (no idle state, so no idle notification — see the class doc on why), its
+ * notification-visibility arming rule (I1), that tearing it down stops any active recording (C4),
+ * its non-sticky restart policy (I6), and that its notification always shows the "recording"
+ * content (I7), which is the only content it ever has reason to show.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -67,7 +69,7 @@ class RemoteControlForegroundServiceTest {
     }
 
     @Test
-    fun `refuses to arm and stops itself when notifications are not visible`() {
+    fun `refuses to run and stops itself when notifications are not visible`() {
         shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
 
         val controller = Robolectric.buildService(RemoteControlForegroundService::class.java).create()
@@ -103,6 +105,8 @@ class RemoteControlForegroundServiceTest {
 
     @Test
     fun `destroying the service stops and reports an active recording`() = runTest {
+        RemoteControlPreference.setEnabled(context, true)
+
         val api = RecordingFakeApi()
         val manager = RecordingManager({ MediaRecorder() }, { 0L }) {}
         val uploads = mutableListOf<RecordingResult>()
@@ -115,7 +119,7 @@ class RemoteControlForegroundServiceTest {
         val executor = CommandExecutor(
             api, manager, uploader,
             outputFileFactory = { File.createTempFile("svc_test_", ".m4a").apply { deleteOnExit() } },
-            isRemoteControlArmed = { RemoteControlForegroundService.isArmed(context) }
+            isRemoteControlArmed = { RemoteControlPreference.isArmed(context) }
         )
         val runtime = CommandRuntime(executor, manager, api, scope = TestScope(StandardTestDispatcher(testScheduler)))
         CommandExecutorHolder.setForTesting(runtime)
@@ -132,7 +136,8 @@ class RemoteControlForegroundServiceTest {
         // ...and the recording is then uploaded with the disarm reason.
         assertEquals(STOP_REASON_REMOTE_CONTROL_DISABLED, uploads.single().stopReason)
 
-        // And a START arriving after disarm is refused.
+        // And a START arriving after remote control is disabled is refused.
+        RemoteControlPreference.setEnabled(context, false)
         runtime.dispatch("cmd-start-2", "START_RECORDING")
         testScheduler.advanceUntilIdle()
         assertEquals(listOf("FAILED"), api.statesFor("cmd-start-2"))
@@ -140,31 +145,11 @@ class RemoteControlForegroundServiceTest {
     }
 
     @Test
-    fun `notification content distinguishes armed-idle from recording`() {
-        val idle = buildRemoteControlNotification(context, recording = false)
-        val recording = buildRemoteControlNotification(context, recording = true)
-        assertEquals(
-            context.getString(R.string.remote_control_notification_title),
-            shadowOf(idle).contentTitle
-        )
+    fun `notification always shows the recording content`() {
+        val notification = buildRemoteControlNotification(context)
         assertEquals(
             context.getString(R.string.remote_control_notification_recording_title),
-            shadowOf(recording).contentTitle
+            shadowOf(notification).contentTitle
         )
-    }
-
-    @Test
-    fun `updateRecordingState updates the ongoing notification in place`() {
-        val controller = Robolectric.buildService(RemoteControlForegroundService::class.java).create()
-
-        RemoteControlForegroundService.updateRecordingState(context, recording = true)
-
-        val shown = shadowOf(notificationManager).allNotifications
-            .single { it.channelId == REMOTE_CONTROL_CHANNEL_ID }
-        assertEquals(
-            context.getString(R.string.remote_control_notification_recording_title),
-            shadowOf(shown).contentTitle
-        )
-        controller.destroy()
     }
 }

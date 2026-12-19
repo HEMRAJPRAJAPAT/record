@@ -40,6 +40,15 @@ class CommandRuntime(
 ) {
     private val mutex = Mutex()
 
+    /** Whether a recording is currently in progress. A best-effort read for the push handler. */
+    val isRecording: Boolean get() = recordingManager.isRecording
+
+    /**
+     * Non-consuming peek at whether [commandId] has already been seen (e.g. a redelivered push).
+     * Does not itself count as "seeing" the id — [dispatch] still does that bookkeeping.
+     */
+    fun isLikelyDuplicate(commandId: String): Boolean = deduplicator.alreadySeen(commandId)
+
     /**
      * Queues [commandId] for serialized execution, unless it is a duplicate of one already
      * seen. Returns the launched job, or null if the command was dropped as a duplicate.

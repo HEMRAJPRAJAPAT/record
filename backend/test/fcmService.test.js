@@ -109,6 +109,23 @@ test('successful FCM send transitions command to DELIVERED', async () => {
   expect(row.rows[0].state).toBe('DELIVERED');
 });
 
+test('command pushes are sent at high priority so the recorder can start its foreground service from the background', async () => {
+  mockFirebaseSend.mockResolvedValueOnce('message-id-high-prio');
+  const { controllerToken } = await setupActivePairingWithRecorderFcmToken();
+  await request(app)
+    .post('/api/commands')
+    .set('Authorization', `Bearer ${controllerToken}`)
+    .send({ type: 'START_RECORDING' });
+
+  await waitForSettled();
+
+  expect(mockFirebaseSend).toHaveBeenCalledTimes(1);
+  const message = mockFirebaseSend.mock.calls[0][0];
+  // High priority is what grants the Android background foreground-service-start
+  // exemption that remote-triggered recording depends on.
+  expect(message.android.priority).toBe('high');
+});
+
 test('failed FCM send transitions command to FAILED with a reason', async () => {
   mockFirebaseSend.mockRejectedValueOnce(new Error('registration-token-not-registered'));
   const { controllerToken } = await setupActivePairingWithRecorderFcmToken();

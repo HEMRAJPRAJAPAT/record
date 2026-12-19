@@ -61,6 +61,19 @@ async function sendCommand(fcmToken, payload) {
         commandId: String(payload.commandId),
         type: String(payload.type),
       },
+      android: {
+        // High priority is REQUIRED, not a nice-to-have. A normal-priority data
+        // message does NOT place the recorder app on Android's short-lived power
+        // temp-allowlist, so when the app is in the background (e.g. swiped away)
+        // it is forbidden from starting the microphone foreground service and the
+        // command fails with ForegroundServiceStartNotAllowedException. A
+        // high-priority message grants that allowlist window (~10s) during which
+        // the app may start the foreground service from the background — which is
+        // exactly what the recorder does on a START_RECORDING push. This is the
+        // documented Android exemption that makes remote-triggered recording work
+        // without a persistent idle notification.
+        priority: 'high',
+      },
     });
 
     return { success: true };

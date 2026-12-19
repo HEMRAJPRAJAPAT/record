@@ -57,9 +57,49 @@ function setLastCommandId(id) {
   if (id) localStorage.setItem('lastCommandId', id);
   else localStorage.removeItem('lastCommandId');
 }
+function getLastCommandType() { return localStorage.getItem('lastCommandType'); }
+function setLastCommandType(t) {
+  if (t) localStorage.setItem('lastCommandType', t);
+  else localStorage.removeItem('lastCommandType');
+}
 
 let lastCommandId = getLastCommandId();
+let lastCommandType = getLastCommandType();
 let lastCommandStateSeen = null; // highest-rank state we've shown, to never move backwards
+
+// ---- Recording state machine ----
+// Drives Start/Stop button enablement so a user can never send a command that
+// the device is already guaranteed to reject (e.g. START while already
+// recording, STOP while idle) just by clicking fast or clicking twice.
+//   'unknown'  - haven't yet confirmed the real state (just booted/paired); both disabled.
+//   'idle'     - nothing recording; only Start enabled.
+//   'starting' - START sent, awaiting EXECUTED; both disabled.
+//   'recording'- START EXECUTED; only Stop enabled.
+//   'stopping' - STOP sent, awaiting EXECUTED; both disabled.
+let recordingState = 'unknown';
+
+function deriveRecordingState(type, state) {
+  if (!type) return 'idle';
+  if (type === 'START_RECORDING') {
+    if (state === 'EXECUTED') return 'recording';
+    if (state === 'FAILED' || state === 'EXPIRED') return 'idle';
+    return 'starting'; // PENDING / DELIVERED / ACKNOWLEDGED
+  }
+  if (type === 'STOP_RECORDING') {
+    if (state === 'EXECUTED') return 'idle';
+    // Could not confirm the stop actually happened — safest assumption is the
+    // recording is still going, so Stop stays available to retry rather than
+    // silently letting the user think it's idle (and start a second one).
+    if (state === 'FAILED' || state === 'EXPIRED') return 'recording';
+    return 'stopping'; // PENDING / DELIVERED / ACKNOWLEDGED
+  }
+  return 'idle';
+}
+
+function renderRecordingButtons() {
+  ui.startBtn.disabled = recordingState !== 'idle';
+  ui.stopBtn.disabled = recordingState !== 'recording';
+}
 let pollTimer = null;
 let ws = null;
 let wsBackoffMs = 1000;
@@ -162,7 +202,16 @@ function onPaired(recorderDeviceId) {
   ui.historySection.classList.remove('hidden');
   connectWebSocket();
   refreshHistory();
-  if (lastCommandId) fetchCurrentCommandState();
+  if (lastCommandId) {
+    // Don't assume idle until we've actually confirmed the last command's
+    // outcome — a page reload mid-recording must not re-enable Start.
+    recordingState = 'unknown';
+    renderRecordingButtons();
+    fetchCurrentCommandState();
+  } else {
+    recordingState = 'idle';
+    renderRecordingButtons();
+  }
 }
 
 async function checkPairing() {
@@ -208,6 +257,8 @@ function applyCommandState(commandId, state, failureReason) {
   if (state === 'EXECUTED' || state === 'FAILED' || state === 'EXPIRED') {
     refreshHistory();
   }
+  recordingState = deriveRecordingState(lastCommandType, state);
+  renderRecordingButtons();
 }
 
 async function fetchCurrentCommandState() {
@@ -229,8 +280,16 @@ function stopPolling() {
 }
 
 async function sendCommand(type) {
-  ui.startBtn.disabled = true;
-  ui.stopBtn.disabled = true;
+  // Guard against a click slipping through (e.g. a very fast double-click
+  // before the disabled attribute takes visual effect): refuse anything the
+  // current state doesn't allow, same rule the buttons' disabled state encodes.
+  const allowed = (type === 'START_RECORDING' && recordingState === 'idle') ||
+    (type === 'STOP_RECORDING' && recordingState === 'recording');
+  if (!allowed) return;
+
+  const previousState = recordingState;
+  recordingState = type === 'START_RECORDING' ? 'starting' : 'stopping';
+  renderRecordingButtons();
   try {
     const result = await api('/api/commands', {
       method: 'POST',
@@ -248,6 +307,8 @@ async function sendCommand(type) {
     // final displayed value correct regardless of which source arrives last.
     lastCommandId = result.commandId;
     setLastCommandId(lastCommandId);
+    lastCommandType = type;
+    setLastCommandType(type);
     lastCommandStateSeen = null;
     ui.lastCommandState.textContent = result.state;
     ui.lastCommandState.className = 'pill unknown';
@@ -257,12 +318,14 @@ async function sendCommand(type) {
     // not just waiting on a push that may never arrive.
     if (!wsConfirmed) startPolling();
   } catch (e) {
+    // The request itself never reached the backend (network error, 403, etc.)
+    // — nothing changed on the device, so revert to the state we were in
+    // before this click rather than leaving both buttons stuck disabled.
+    recordingState = previousState;
+    renderRecordingButtons();
     if (e.status === 403) showError(ui.historyError, 'No active pairing — nothing to send the command to.');
     else showError(ui.historyError, `Failed to send command: ${e.message}`);
     setTimeout(() => hideError(ui.historyError), 4000);
-  } finally {
-    ui.startBtn.disabled = false;
-    ui.stopBtn.disabled = false;
   }
 }
 

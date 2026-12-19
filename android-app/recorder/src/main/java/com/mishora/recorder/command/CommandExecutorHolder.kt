@@ -10,6 +10,7 @@ import com.mishora.recorder.pairing.AndroidTokenStore
 import com.mishora.recorder.recording.RecordingManager
 import com.mishora.recorder.recording.RecordingResult
 import com.mishora.recorder.service.RemoteControlForegroundService
+import com.mishora.recorder.service.RemoteControlPreference
 import com.mishora.recorder.upload.RetryingRecordingUploader
 
 /**
@@ -39,6 +40,33 @@ object CommandExecutorHolder {
         instance?.disarm(reason)
     }
 
+    /**
+     * MUST be called synchronously from [com.mishora.recorder.fcm.RecorderFcmService.onMessageReceived]
+     * — before the command is handed off to [CommandRuntime.dispatch] for its normal async
+     * handling — for a START_RECORDING push, and only then. Starting the microphone foreground
+     * service this early, still synchronously inside the FCM delivery call, is what lets it
+     * succeed even while the app has no visible UI: Android's background foreground-service-start
+     * restriction is exempted during the short power-allowlist window granted for a HIGH-priority
+     * FCM message (which is how the backend sends command pushes), and that exemption is tied to
+     * actively handling the push — it is gone by the time an async-dispatched coroutine would get
+     * around to it.
+     *
+     * Best-effort pre-checks (not a replacement for [CommandExecutor]'s own, authoritative gate)
+     * so the service — and its "recording" notification — is never started for a push the async
+     * path is about to reject anyway (already recording, a redelivered duplicate, or not armed).
+     * Any residual race (e.g. disarmed between here and [CommandExecutor.executeStart]) is cleaned
+     * up there via `endRecordingServiceOnFailedStart`.
+     */
+    fun maybeBeginForegroundServiceForPush(context: Context, commandId: String, type: String) {
+        if (type != "START_RECORDING") return
+        val appContext = context.applicationContext
+        val runtime = get(appContext)
+        if (runtime.isLikelyDuplicate(commandId)) return
+        if (runtime.isRecording) return
+        if (!RemoteControlPreference.isArmed(appContext)) return
+        RemoteControlForegroundService.start(appContext)
+    }
+
     @VisibleForTesting
     fun setForTesting(runtime: CommandRuntime?) {
         synchronized(this) { instance = runtime }
@@ -57,8 +85,12 @@ object CommandExecutorHolder {
             // Reuses the runtime's process-lifetime scope (which has a last-resort exception
             // handler) to drive the periodic 2-hour-cap check.
             scope = scope,
+            // The service is started pre-emptively by the push handler (see
+            // maybeBeginForegroundServiceForPush) before the microphone turns on, so a START does
+            // not start it here; this callback only needs to stop it when recording ends —
+            // including the auto-stop and disarm paths, which never go through that pre-start.
             onRecordingStateChanged = { recording ->
-                RemoteControlForegroundService.updateRecordingState(appContext, recording)
+                if (!recording) RemoteControlForegroundService.stop(appContext)
             },
             onAutoStop = { result: RecordingResult -> runtimeRef?.dispatchAutoStop(result) }
         )
@@ -68,7 +100,8 @@ object CommandExecutorHolder {
             recordingManager = recordingManager,
             uploader = RetryingRecordingUploader(api),
             outputFileFactory = { File.createTempFile("recording_", ".m4a", appContext.cacheDir) },
-            isRemoteControlArmed = { RemoteControlForegroundService.isArmed(appContext) }
+            isRemoteControlArmed = { RemoteControlPreference.isArmed(appContext) },
+            endRecordingServiceOnFailedStart = { RemoteControlForegroundService.stop(appContext) }
         )
         val runtime = CommandRuntime(executor, recordingManager, api, scope)
         runtimeRef = runtime

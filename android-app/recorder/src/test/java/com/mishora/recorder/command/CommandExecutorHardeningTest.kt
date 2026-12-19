@@ -15,7 +15,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import com.mishora.recorder.recording.RecordingManager
 import com.mishora.recorder.recording.RecordingResult
-import com.mishora.recorder.service.RemoteControlForegroundService
+import com.mishora.recorder.service.RemoteControlPreference
 import com.mishora.recorder.testutil.RecordingFakeApi
 import com.mishora.recorder.upload.RecordingUploader
 
@@ -47,12 +47,12 @@ class CommandExecutorHardeningTest {
     ) = CommandExecutor(api, manager, uploader, outputFileFactory = ::tempFile, isRemoteControlArmed = armed)
 
     @Test
-    fun `START is reported FAILED and nothing records when the remote-control service is not running`() = runTest {
-        // Uses the real production gate; the service has not been created in this test.
-        assertFalse(RemoteControlForegroundService.isRunning(context))
+    fun `START is reported FAILED and nothing records when remote control is not enabled`() = runTest {
+        // Uses the real production gate; remote control has not been enabled in this test.
+        assertFalse(RemoteControlPreference.isEnabled(context))
         val api = RecordingFakeApi()
         val manager = RecordingManager({ MediaRecorder() }, { 0L }) {}
-        val executor = executor(api, manager, armed = { RemoteControlForegroundService.isArmed(context) })
+        val executor = executor(api, manager, armed = { RemoteControlPreference.isArmed(context) })
 
         executor.execute("cmd-start", "START_RECORDING")
 
