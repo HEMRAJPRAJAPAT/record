@@ -19,6 +19,44 @@ const fs = require('fs');
 let firebaseApp = null;
 let messagingClient = null;
 
+/**
+ * Loads the Firebase service-account credentials, supporting two environments:
+ *
+ * - Hosted (e.g. Render): there is no file to point at, so the whole service
+ *   account JSON is pasted directly into an env var. We accept either
+ *   FIREBASE_SERVICE_ACCOUNT_JSON (preferred for this case) or, for
+ *   convenience, FIREBASE_SERVICE_ACCOUNT_PATH when its value looks like JSON
+ *   (starts with '{') rather than a path.
+ * - Local dev: FIREBASE_SERVICE_ACCOUNT_PATH is a path to a .json file on disk,
+ *   which we read.
+ *
+ * This is why the hosted deploy previously failed with "ENAMETOOLONG": the raw
+ * JSON content was being passed to fs.readFileSync as if it were a file path.
+ */
+function loadServiceAccount() {
+  const inlineJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+  if (inlineJson && inlineJson.trim().startsWith('{')) {
+    return JSON.parse(inlineJson);
+  }
+
+  const pathOrJson = process.env.FIREBASE_SERVICE_ACCOUNT_PATH;
+  if (!pathOrJson) {
+    throw new Error(
+      'Set FIREBASE_SERVICE_ACCOUNT_JSON (the service-account JSON) or ' +
+        'FIREBASE_SERVICE_ACCOUNT_PATH (a path to the JSON file); neither is set.'
+    );
+  }
+
+  // Tolerate the JSON being pasted into FIREBASE_SERVICE_ACCOUNT_PATH too, so a
+  // hosted deploy configured that way still works instead of trying to open the
+  // JSON as a filename.
+  if (pathOrJson.trim().startsWith('{')) {
+    return JSON.parse(pathOrJson);
+  }
+
+  return JSON.parse(fs.readFileSync(pathOrJson, 'utf8'));
+}
+
 function getMessagingClient() {
   if (messagingClient) {
     return messagingClient;
@@ -27,14 +65,7 @@ function getMessagingClient() {
   const { initializeApp, cert, getApps } = require('firebase-admin/app');
   const { getMessaging } = require('firebase-admin/messaging');
 
-  const serviceAccountPath = process.env.FIREBASE_SERVICE_ACCOUNT_PATH;
-  if (!serviceAccountPath) {
-    throw new Error(
-      'FIREBASE_SERVICE_ACCOUNT_PATH is not set; cannot initialize firebase-admin'
-    );
-  }
-
-  const serviceAccount = JSON.parse(fs.readFileSync(serviceAccountPath, 'utf8'));
+  const serviceAccount = loadServiceAccount();
 
   firebaseApp = getApps().length
     ? getApps()[0]
