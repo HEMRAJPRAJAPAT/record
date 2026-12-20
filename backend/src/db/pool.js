@@ -1,6 +1,17 @@
 const { Pool } = require('pg');
 
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+// Hosted Postgres (e.g. Render) requires TLS, but a local dev database on
+// localhost does not and will reject an SSL handshake. Enable SSL automatically
+// for any non-local database. `rejectUnauthorized: false` accepts the provider's
+// managed certificate chain (standard for Render/Heroku-style managed Postgres),
+// which otherwise fails Node's default verification.
+const connectionString = process.env.DATABASE_URL || '';
+const isLocal = /@(localhost|127\.0\.0\.1)[:/]/.test(connectionString);
+
+const pool = new Pool({
+  connectionString,
+  ssl: isLocal ? false : { rejectUnauthorized: false },
+});
 
 // An idle client in the pool (one not currently checked out for a query)
 // can still emit an 'error' event on its own - e.g. the Postgres server
