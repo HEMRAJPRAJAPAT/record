@@ -1,5 +1,3 @@
-const fs = require('fs');
-const path = require('path');
 const request = require('supertest');
 const app = require('../src/app');
 const { query, pool } = require('../src/db/pool');
@@ -135,13 +133,11 @@ test('a controller downloads its own pairing recording file and gets the uploade
   expect(res.body).toEqual(Buffer.from('fake-audio'));
 });
 
-test('uploaded file is actually written to disk under data/recordings and is readable back', async () => {
+test('uploaded file bytes are stored in the database (file_data) and readable back', async () => {
   const { recordingId } = await setupCompletedRecording();
-  const row = await query('SELECT file_path FROM recordings WHERE id = $1', [recordingId]);
-  const filePath = row.rows[0].file_path;
-  const absolute = path.join(__dirname, '../data/recordings', filePath);
-  expect(fs.existsSync(absolute)).toBe(true);
-  expect(fs.readFileSync(absolute)).toEqual(Buffer.from('fake-audio'));
+  const row = await query('SELECT file_data FROM recordings WHERE id = $1', [recordingId]);
+  // pg returns a BYTEA column as a Buffer.
+  expect(row.rows[0].file_data).toEqual(Buffer.from('fake-audio'));
 });
 
 test('GET /api/recordings with no active pairing returns 200 and an empty array', async () => {
@@ -171,9 +167,8 @@ test('an upload exceeding the configured size limit is rejected with 413, not a 
   expect(after.status).toBe(403); // wrong role for this endpoint, but a real response
 }, 30000);
 
-test('a fractional durationSeconds is rejected with 400 and never writes a file', async () => {
+test('a fractional durationSeconds is rejected with 400 and never stores a recording', async () => {
   const { recorderToken, startCommandId } = await setupActivePairingWithStartCommand();
-  const saveSpy = jest.spyOn(storageService, 'save');
 
   const res = await request(app)
     .post('/api/recordings')
@@ -184,9 +179,9 @@ test('a fractional durationSeconds is rejected with 400 and never writes a file'
     .attach('file', Buffer.from('fake-audio'), 'clip.m4a');
 
   expect(res.status).toBe(400);
-  expect(saveSpy).not.toHaveBeenCalled();
-
-  saveSpy.mockRestore();
+  // Rejected before any insert: no recording row exists for this command.
+  const rows = await query('SELECT * FROM recordings WHERE start_command_id = $1', [startCommandId]);
+  expect(rows.rows).toHaveLength(0);
 });
 
 test('durationSeconds over MAX_RECORDING_DURATION_SECONDS is rejected with 400', async () => {
@@ -202,10 +197,11 @@ test('durationSeconds over MAX_RECORDING_DURATION_SECONDS is rejected with 400',
   expect(res.status).toBe(400);
 });
 
-test('a DB insert failure after the file is written removes the orphaned file instead of leaking it', async () => {
+test('a DB insert failure persists no recording (bytes and metadata are one atomic insert)', async () => {
   const { recorderToken, startCommandId } = await setupActivePairingWithStartCommand();
 
-  const saveSpy = jest.spyOn(storageService, 'save');
+  // Bytes are stored in the same INSERT as the metadata now, so a failed insert
+  // leaves nothing behind — there is no separate on-disk file that could orphan.
   const originalQuery = pool.query.bind(pool);
   const querySpy = jest.spyOn(pool, 'query').mockImplementation((text, params) => {
     if (typeof text === 'string' && text.includes('INSERT INTO recordings')) {
@@ -225,12 +221,6 @@ test('a DB insert failure after the file is written removes the orphaned file in
   querySpy.mockRestore();
 
   expect(res.status).toBe(500);
-  expect(saveSpy.mock.results.length).toBeGreaterThan(0);
-  const savedPath = await saveSpy.mock.results[0].value;
-  saveSpy.mockRestore();
-
-  const absolute = path.join(__dirname, '../data/recordings', savedPath);
-  expect(fs.existsSync(absolute)).toBe(false);
 
   const rows = await query('SELECT * FROM recordings WHERE start_command_id = $1', [startCommandId]);
   expect(rows.rows.length).toBe(0);

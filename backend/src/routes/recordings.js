@@ -47,11 +47,11 @@ const uploadBodySchema = z.object({
 // buffer per upload.
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 
-// Buffered in memory, then handed to storageService.save — recordings here
-// are short clips (MAX_RECORDING_DURATION_SECONDS caps them at 2 hours of
-// audio), not large enough to justify streaming straight to disk. `limits.
-// fileSize` bounds how much memory a single upload can consume regardless
-// of what durationSeconds claims.
+// Buffered in memory, then written to the database (file_data) — recordings
+// here are short clips (MAX_RECORDING_DURATION_SECONDS caps them at 2 hours of
+// audio), not large enough to justify streaming. `limits.fileSize` bounds how
+// much memory a single upload can consume regardless of what durationSeconds
+// claims.
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_UPLOAD_BYTES } });
 
 // Wraps upload.single('file') so a multer file-too-large error becomes an
@@ -91,8 +91,14 @@ function toListResponse(recording) {
   };
 }
 
+// Deliberately excludes file_data (the audio blob): callers that need the bytes
+// fetch that column separately (see the download route), so metadata lookups
+// and listings never load potentially large blobs into memory.
+const RECORDING_COLUMNS =
+  'id, pairing_id, start_command_id, stop_command_id, file_path, duration_seconds, size_bytes, status, stop_reason, created_at, completed_at';
+
 async function getRecordingById(id) {
-  const result = await query('SELECT * FROM recordings WHERE id = $1', [id]);
+  const result = await query(`SELECT ${RECORDING_COLUMNS} FROM recordings WHERE id = $1`, [id]);
   return result.rows[0] || null;
 }
 
@@ -126,37 +132,29 @@ router.post(
         }
       }
 
-      const filePath = await storageService.save(req.file.buffer, req.file.originalname);
-
-      let result;
-      try {
-        result = await query(
-          `INSERT INTO recordings
-             (pairing_id, start_command_id, stop_command_id, file_path, duration_seconds, size_bytes, status, stop_reason, completed_at)
-           VALUES ($1, $2, $3, $4, $5, $6, 'completed', $7, now())
-           RETURNING *`,
-          [
-            pairing.id,
-            startCommandId,
-            stopCommandId || null,
-            filePath,
-            durationSeconds != null ? Number(durationSeconds) : null,
-            req.file.size,
-            stopReason || null,
-          ]
-        );
-      } catch (err) {
-        // The file was already written to disk above; if the DB insert
-        // recording its metadata fails for any reason, that file is now
-        // orphaned (unreachable through any recording row) unless removed
-        // here before the error propagates.
-        try {
-          await storageService.remove(filePath);
-        } catch (removeErr) {
-          console.error('failed to remove orphaned recording file after insert failure:', removeErr);
-        }
-        return next(err);
-      }
+      // The audio bytes are stored in the database (file_data), not on local
+      // disk: the backend runs on a host with an ephemeral filesystem (Render),
+      // where files written to disk are wiped on every restart/redeploy, which
+      // would make recordings undownloadable. Storing them in the database — the
+      // one durable store here — keeps them available. file_path keeps the
+      // original filename for reference/naming only. There is no separate file to
+      // orphan now, so a failed insert simply persists nothing (atomic).
+      const result = await query(
+        `INSERT INTO recordings
+           (pairing_id, start_command_id, stop_command_id, file_path, file_data, duration_seconds, size_bytes, status, stop_reason, completed_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'completed', $8, now())
+         RETURNING id, pairing_id, start_command_id, stop_command_id, file_path, duration_seconds, size_bytes, status, stop_reason, created_at, completed_at`,
+        [
+          pairing.id,
+          startCommandId,
+          stopCommandId || null,
+          req.file.originalname || 'recording.m4a',
+          req.file.buffer,
+          durationSeconds != null ? Number(durationSeconds) : null,
+          req.file.size,
+          stopReason || null,
+        ]
+      );
 
       const recording = result.rows[0];
 
@@ -195,7 +193,7 @@ router.get('/', deviceAuthMiddleware('controller'), async (req, res, next) => {
     }
 
     const result = await query(
-      'SELECT * FROM recordings WHERE pairing_id = $1 ORDER BY created_at DESC',
+      `SELECT ${RECORDING_COLUMNS} FROM recordings WHERE pairing_id = $1 ORDER BY created_at DESC`,
       [pairing.id]
     );
 
@@ -217,15 +215,18 @@ router.get('/:id/file', deviceAuthMiddleware('controller'), async (req, res, nex
       return res.status(403).json({ error: 'not party to this pairing' });
     }
 
-    if (!recording.file_path) {
+    // The bytes live in the database (recordings.file_data). getRecordingById
+    // returns the row without that (potentially large) column, so fetch it here
+    // only for the actual download.
+    const fileResult = await query('SELECT file_data FROM recordings WHERE id = $1', [recording.id]);
+    const fileData = fileResult.rows[0] && fileResult.rows[0].file_data;
+    if (!fileData) {
       return res.status(404).json({ error: 'recording has no file' });
     }
 
     res.status(200);
     res.setHeader('Content-Type', 'application/octet-stream');
-    const stream = storageService.read(recording.file_path);
-    stream.on('error', next);
-    stream.pipe(res);
+    res.send(fileData);
   } catch (err) {
     next(err);
   }

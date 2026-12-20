@@ -44,6 +44,7 @@ CREATE TABLE recordings (
   start_command_id UUID REFERENCES commands(id),
   stop_command_id UUID REFERENCES commands(id),
   file_path TEXT,
+  file_data BYTEA,
   duration_seconds INTEGER,
   size_bytes BIGINT,
   status recording_status NOT NULL DEFAULT 'recording',
