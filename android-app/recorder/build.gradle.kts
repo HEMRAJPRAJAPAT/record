@@ -24,7 +24,7 @@ android {
         // backend has no real deployed domain yet — all builds currently point
         // at the developer's own machine on the local network (explicit, deliberate
         // choice; see network_security_config.xml for the matching cleartext scope).
-        buildConfigField("String", "BACKEND_BASE_URL", "\"http://172.20.10.2:3000\"")
+        buildConfigField("String", "BACKEND_BASE_URL", "\"https://record-vdwc.onrender.com/\"")
     }
 
     buildFeatures {
@@ -48,7 +48,7 @@ android {
             // with your host machine's LAN IP (e.g. "http://192.168.1.20:3000") AND add that IP
             // to src/main/res/xml/network_security_config.xml, which permits cleartext HTTP
             // just for the listed known hosts.
-            buildConfigField("String", "BACKEND_BASE_URL", "\"http://172.20.10.2:3000\"")
+            buildConfigField("String", "BACKEND_BASE_URL", "\"https://record-vdwc.onrender.com/\"")
         }
         release {
             isMinifyEnabled = false
